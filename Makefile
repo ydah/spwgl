@@ -2,29 +2,32 @@
 
 .PHONY: all deps bootstrap build bundle test clean serve e2e lint benchmark release-check
 
+RUBY ?= bundle exec ruby
+SPINEL ?= $(or $(SPWGL_SPINEL_PATH),../spinel/spinel)
+
 all: build test
 
 deps:
 	@bundle install
 	@npm ci
-	@test -x ../spinel/spinel || (echo "missing ../spinel/spinel; set SPWGL_SPINEL_PATH when building" && exit 1)
+	@test -x "$(SPINEL)" || (echo "missing $(SPINEL); set SPWGL_SPINEL_PATH when building" && exit 1)
 
 bootstrap: deps
 	@echo "bootstrap complete"
 
 build:
-	@ruby -c compiler/main.rb
-	@ruby -Icompiler -Iruntime/ruby -e "require 'frontend/parser'; require 'frontend/shader_extractor'; require 'analyzer/ssl_validator'; require 'codegen/wgsl_backend'; puts 'build ok'"
+	@$(RUBY) -c compiler/main.rb
+	@$(RUBY) -Icompiler -Iruntime/ruby -e "require 'frontend/parser'; require 'frontend/shader_extractor'; require 'analyzer/ssl_validator'; require 'codegen/wgsl_backend'; puts 'build ok'"
 	@npx tsc --noEmit
 
 bundle:
 	@bin/spwgl build examples/01_hello_quad/app.rb
 
 test:
-	@ruby -Itest -Iruntime/ruby -Icompiler -e 'Dir["test/**/*_test.rb"].sort.each { |path| require File.expand_path(path) }'
+	@$(RUBY) -Itest -Iruntime/ruby -Icompiler -e 'Dir["test/**/*_test.rb"].sort.each { |path| require File.expand_path(path) }'
 
 lint:
-	@ruby -c compiler/main.rb
+	@$(RUBY) -c compiler/main.rb
 	@npx tsc --noEmit
 
 e2e:
