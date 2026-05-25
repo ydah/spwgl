@@ -69,4 +69,16 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "this.pressedKeys.clear()"
     end
   end
+
+  def test_embedded_runtime_exposes_audio_loading
+    Dir.mktmpdir do |dir|
+      Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
+      runtime = File.read(File.join(dir, "spwgl-rt.js"))
+
+      assert_includes runtime, "this.audioBuffers = new Map()"
+      assert_includes runtime, "async loadAudio(url)"
+      assert_includes runtime, "playAudio(id, loop = false, volume = 1.0)"
+      assert_includes runtime, "decodeAudioData(data)"
+    end
+  end
 end

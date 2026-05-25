@@ -17,6 +17,8 @@ export interface SpwglRuntime {
   key?(code: string): boolean;
   keyPressed?(code: string): boolean;
   mousePosition?(): { readonly x: number; readonly y: number };
+  loadAudio?(url: string): Promise<number>;
+  playAudio?(id: number, loop?: boolean, volume?: number): void;
   endFrame(): void;
 }
 

@@ -2,6 +2,7 @@
 
 import type { GeneratedAppModule, Rgba, SpwglAppConfig, SpwglRuntime } from "./types";
 import { InputState } from "./input";
+import { AudioRuntime } from "./audio";
 
 const colors: Record<string, Rgba> = {
   red: [1, 0, 0, 1],
@@ -15,6 +16,7 @@ const MAX_DT = 0.05;
 class CanvasRuntime implements SpwglRuntime {
   private readonly context: CanvasRenderingContext2D;
   private readonly input = new InputState();
+  private readonly audio = new AudioRuntime();
   private width = 800;
   private height = 600;
 
@@ -72,6 +74,14 @@ class CanvasRuntime implements SpwglRuntime {
 
   mousePosition(): { readonly x: number; readonly y: number } {
     return { x: this.input.mouseX, y: this.input.mouseY };
+  }
+
+  loadAudio(url: string): Promise<number> {
+    return this.audio.load(url);
+  }
+
+  playAudio(id: number, loop = false, volume = 1): void {
+    this.audio.play(id, loop, volume);
   }
 
   endFrame(): void {

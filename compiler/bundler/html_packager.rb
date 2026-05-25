@@ -122,6 +122,8 @@ module Spwgl
               this.voxels = [];
               this.images = new Map();
               this.audioContext = null;
+              this.audioBuffers = new Map();
+              this.nextAudioId = 1;
               this.pipeline = this.createRectPipeline();
               this.cubePipeline = this.createCubePipeline();
               this.cubeBuffer = this.createCubeBuffer();
@@ -245,6 +247,32 @@ module Spwgl
               gain.connect(this.audioContext.destination);
               osc.start();
               osc.stop(this.audioContext.currentTime + duration);
+            }
+
+            async loadAudio(url) {
+              this.audioContext ||= new AudioContext();
+              const response = await fetch(url);
+              const data = await response.arrayBuffer();
+              const buffer = await this.audioContext.decodeAudioData(data);
+              const id = this.nextAudioId;
+              this.nextAudioId += 1;
+              this.audioBuffers.set(id, buffer);
+              return id;
+            }
+
+            playAudio(id, loop = false, volume = 1.0) {
+              const buffer = this.audioBuffers.get(id);
+              if (!buffer) return;
+
+              this.audioContext ||= new AudioContext();
+              const source = this.audioContext.createBufferSource();
+              const gain = this.audioContext.createGain();
+              source.buffer = buffer;
+              source.loop = loop;
+              gain.gain.value = volume;
+              source.connect(gain);
+              gain.connect(this.audioContext.destination);
+              source.start();
             }
 
             key(code) {
