@@ -123,6 +123,28 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_includes plan.diagnostics.map(&:message), "unsupported Canvas2D.draw_rect arguments"
   end
 
+  def test_extracts_draw_commands_from_local_values_and_expressions
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def draw
+          x = 10
+          y = x + 15
+          size = 4 * 5
+          start = Vec2.new(x, y)
+          finish = Vec2.new(x + size, y + size)
+          Canvas2D.draw_rect(x, y, size, size / 2, color: Color.blue)
+          Canvas2D.draw_line(start, finish, width: size - 17, color: Color.white)
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_equal [10, 25, 20, 10], [plan.rects.first.x, plan.rects.first.y, plan.rects.first.w, plan.rects.first.h]
+    assert_equal [10, 25, 30, 45, 3], [plan.lines.first.x1, plan.lines.first.y1, plan.lines.first.x2, plan.lines.first.y2, plan.lines.first.width]
+    assert_empty plan.diagnostics
+  end
+
   def test_clear_detection_ignores_receiver_calls
     plan = compile(<<~RUBY)
       class Other

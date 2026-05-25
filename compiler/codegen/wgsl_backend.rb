@@ -2,6 +2,7 @@
 
 require_relative "../analyzer/builtin_types"
 require_relative "../analyzer/type_inference"
+require_relative "wgsl_identifiers"
 
 module Spwgl
   module Codegen
@@ -40,9 +41,9 @@ module Spwgl
 
           params = method.parameters&.requireds || []
           typed_params = params.zip(info.fetch(:args)).map do |param, type|
-            "#{param.name}: #{Analyzer::Builtins.wgsl_type(type)}"
+            "#{wgsl_ident(param.name)}: #{Analyzer::Builtins.wgsl_type(type)}"
           end.join(", ")
-          lines = ["fn #{method.name}(#{typed_params}) -> #{Analyzer::Builtins.wgsl_type(info.fetch(:return))} {"]
+          lines = ["fn #{helper_name(method.name)}(#{typed_params}) -> #{Analyzer::Builtins.wgsl_type(info.fetch(:return))} {"]
           with_method_context(method) do
             lines.concat(generate_function_body(method))
           end
@@ -57,18 +58,18 @@ module Spwgl
         lines = []
 
         unless numeric_uniforms.empty?
-          lines << "struct #{shader.class_name}_Uniforms {"
+          lines << "struct #{uniform_type(shader)} {"
           numeric_uniforms.each do |decl|
-            lines << "  #{decl.name}: #{Analyzer::Builtins.wgsl_type(decl.type)},"
+            lines << "  #{wgsl_ident(decl.name)}: #{Analyzer::Builtins.wgsl_type(decl.type)},"
           end
           lines << "};"
-          lines << "@group(1) @binding(0) var<uniform> #{uniform_var(shader)}: #{shader.class_name}_Uniforms;"
+          lines << "@group(1) @binding(0) var<uniform> #{uniform_var(shader)}: #{uniform_type(shader)};"
         end
 
         texture_uniforms.each_with_index do |decl, index|
           binding = numeric_uniforms.empty? ? index : index + 1
-          lines << "@group(1) @binding(#{binding}) var #{decl.name}: texture_2d<f32>;"
-          lines << "@group(1) @binding(#{binding + texture_uniforms.length}) var #{decl.name}_sampler: sampler;"
+          lines << "@group(1) @binding(#{binding}) var #{wgsl_ident(decl.name)}: texture_2d<f32>;"
+          lines << "@group(1) @binding(#{binding + texture_uniforms.length}) var #{sampler_name(decl.name)}: sampler;"
         end
 
         lines.join("\n")
@@ -81,23 +82,23 @@ module Spwgl
         end
 
         shader.outputs.each_with_index do |decl, index|
-          members << "  @location(#{index}) #{decl.name}: #{Analyzer::Builtins.wgsl_type(decl.type)},"
+          members << "  @location(#{index}) #{wgsl_ident(decl.name)}: #{Analyzer::Builtins.wgsl_type(decl.type)},"
         end
 
         return "" if members.empty? && shader.stage == :fragment
 
-        ["struct #{shader.class_name}_Out {", *members, "};"].join("\n")
+        ["struct #{output_type(shader)} {", *members, "};"].join("\n")
       end
 
       def generate_entry(shader)
         main = shader.methods.find { |method| method.name == :main }
         stage_attr = shader.stage == :vertex ? "@vertex" : "@fragment"
         params = shader.inputs.each_with_index.map do |decl, index|
-          "@location(#{index}) #{decl.name}: #{Analyzer::Builtins.wgsl_type(decl.type)}"
+          "@location(#{index}) #{wgsl_ident(decl.name)}: #{Analyzer::Builtins.wgsl_type(decl.type)}"
         end.join(", ")
         return_type = entry_return_type(shader)
         lines = [stage_attr, "fn #{entry_name(shader)}(#{params}) -> #{return_type} {"]
-        lines << "  var out: #{shader.class_name}_Out;" if struct_return?(shader)
+        lines << "  var out: #{output_type(shader)};" if struct_return?(shader)
         body = with_method_context(main) { generate_body(main) }
         lines.concat(body)
         unless body.any? { |line| line.strip.start_with?("return ") }
@@ -145,9 +146,9 @@ module Spwgl
         when Prism::FalseNode
           "false"
         when Prism::LocalVariableReadNode
-          node.name.to_s
+          wgsl_ident(node.name)
         when Prism::ConstantReadNode
-          node.name.to_s
+          wgsl_ident(node.name)
         when Prism::ParenthesesNode
           "(#{generate_expression(statement_nodes(node.body).first)})"
         when Prism::IfNode
@@ -169,7 +170,7 @@ module Spwgl
         end
         if node.receiver.nil? && shader_helper?(node.name)
           args = (node.arguments&.arguments || []).map { |arg| generate_expression(arg) }
-          return "#{node.name}(#{args.join(', ')})"
+          return "#{helper_name(node.name)}(#{args.join(', ')})"
         end
 
         return generate_operator(node) if %i[+ - * / < <= > >= == !=].include?(node.name)
@@ -207,7 +208,7 @@ module Spwgl
         return "dot(#{receiver}, #{args.first})" if node.name == :dot
         return "cross(#{receiver}, #{args.first})" if node.name == :cross
         return "#{receiver}.#{node.name}" if %i[xy xyz rgb rgba x y z w].include?(node.name)
-        return "textureSample(#{receiver}, #{receiver}_sampler, #{args.first})" if node.name == :sample
+        return "textureSample(#{receiver}, #{sampler_name(receiver)}, #{args.first})" if node.name == :sample
 
         raise UnsupportedExpressionError, "unsupported call #{receiver}.#{node.name}"
       end
@@ -219,7 +220,7 @@ module Spwgl
 
       def entry_return_type(shader)
         if struct_return?(shader)
-          "#{shader.class_name}_Out"
+          output_type(shader)
         elsif shader.outputs.first
           "@location(0) #{Analyzer::Builtins.wgsl_type(shader.outputs.first.type)}"
         else
@@ -232,7 +233,7 @@ module Spwgl
       end
 
       def output_statement(name, expr)
-        return "  out.#{name} = #{expr};" if struct_return?(@shader)
+        return "  out.#{wgsl_ident(name)} = #{expr};" if struct_return?(@shader)
 
         "  return #{expr};"
       end
@@ -243,12 +244,12 @@ module Spwgl
 
       def local_write_statement(name, expr)
         if @emitted_locals[name]
-          return "  #{name} = #{expr};"
+          return "  #{wgsl_ident(name)} = #{expr};"
         end
 
         @emitted_locals[name] = true
         keyword = @assignment_counts[name] && @assignment_counts[name] > 1 ? "var" : "let"
-        "  #{keyword} #{name} = #{expr};"
+        "  #{keyword} #{wgsl_ident(name)} = #{expr};"
       end
 
       def in_scope_name?(name)
@@ -270,7 +271,7 @@ module Spwgl
           lines.concat(generate_statement(last))
         elsif last.is_a?(Prism::LocalVariableWriteNode)
           lines.concat(generate_statement(last))
-          lines << "  return #{last.name};"
+          lines << "  return #{wgsl_ident(last.name)};"
         else
           lines << "  return #{generate_expression(last)};"
         end
@@ -311,18 +312,38 @@ module Spwgl
 
       def scoped_name(name)
         uniform = @shader.uniforms.find { |decl| decl.name.to_sym == name.to_sym }
-        return name.to_s unless uniform
-        return name.to_s if texture_type?(uniform.type)
+        return wgsl_ident(name) unless uniform
+        return wgsl_ident(name) if texture_type?(uniform.type)
 
-        "#{uniform_var(@shader)}.#{name}"
+        "#{uniform_var(@shader)}.#{wgsl_ident(name)}"
       end
 
       def entry_name(shader)
-        "#{underscore(shader.class_name)}_main"
+        WGSLIdentifiers.entry_name(shader.class_name)
       end
 
       def uniform_var(shader)
-        "#{underscore(shader.class_name)}_uniforms"
+        WGSLIdentifiers.uniform_var(shader.class_name)
+      end
+
+      def uniform_type(shader)
+        "#{wgsl_ident(shader.class_name)}_Uniforms"
+      end
+
+      def output_type(shader)
+        "#{wgsl_ident(shader.class_name)}_Out"
+      end
+
+      def helper_name(name)
+        WGSLIdentifiers.helper_name(@shader.class_name, name)
+      end
+
+      def sampler_name(name)
+        "#{wgsl_ident(name)}_sampler"
+      end
+
+      def wgsl_ident(name)
+        WGSLIdentifiers.ident(name)
       end
 
       def texture_type?(type)
@@ -385,13 +406,6 @@ module Spwgl
         return unless node.respond_to?(:child_nodes)
 
         node.child_nodes.compact.each { |child| walk(child, &block) }
-      end
-
-      def underscore(name)
-        name.gsub(/::/, "_")
-            .gsub(/([A-Z]+)([A-Z][a-z])/, "\\1_\\2")
-            .gsub(/([a-z\d])([A-Z])/, "\\1_\\2")
-            .downcase
       end
 
       def float_literal(value)

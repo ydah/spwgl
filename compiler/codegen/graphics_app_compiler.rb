@@ -103,29 +103,30 @@ module Spwgl
         return [] unless draw&.body
 
         nodes = []
+        locals = draw_locals(draw)
         walk(draw.body) do |node|
           next unless node.is_a?(Prism::CallNode)
           next unless node.name == name
           next unless const_path(node.receiver) == "Canvas2D"
 
-          command = command_from_call(node)
+          command = command_from_call(node, locals)
           add_diagnostic(node, "unsupported Canvas2D.#{name} arguments") unless command
           nodes << command
         end
         nodes.compact
       end
 
-      def command_from_call(node)
-        return rect_from_call(node) if node.name == :draw_rect
-        return circle_from_call(node) if node.name == :draw_circle
-        return line_from_call(node) if node.name == :draw_line
+      def command_from_call(node, locals)
+        return rect_from_call(node, locals) if node.name == :draw_rect
+        return circle_from_call(node, locals) if node.name == :draw_circle
+        return line_from_call(node, locals) if node.name == :draw_line
 
         nil
       end
 
-      def rect_from_call(node)
+      def rect_from_call(node, locals)
         args = argument_nodes(node)
-        numeric = args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }.first(4).map { |arg| numeric_literal(arg) }
+        numeric = args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }.first(4).map { |arg| numeric_value(arg, locals) }
         return nil unless numeric.all?
 
         GraphicsRect.new(
@@ -137,9 +138,9 @@ module Spwgl
         )
       end
 
-      def circle_from_call(node)
+      def circle_from_call(node, locals)
         args = argument_nodes(node)
-        numeric = args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }.first(3).map { |arg| numeric_literal(arg) }
+        numeric = args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }.first(3).map { |arg| numeric_value(arg, locals) }
         return nil unless numeric.all?
 
         GraphicsCircle.new(
@@ -150,11 +151,11 @@ module Spwgl
         )
       end
 
-      def line_from_call(node)
+      def line_from_call(node, locals)
         args = argument_nodes(node)
         positional = args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }
-        start = vec2_literal(positional[0])
-        finish = vec2_literal(positional[1])
+        start = vec2_value(positional[0], locals)
+        finish = vec2_value(positional[1], locals)
         return nil unless start && finish
 
         GraphicsLine.new(
@@ -162,7 +163,7 @@ module Spwgl
           y1: start[1],
           x2: finish[0],
           y2: finish[1],
-          width: numeric_literal(keyword_value_from_args(args, :width)) || 1.0,
+          width: numeric_value(keyword_value_from_args(args, :width), locals) || 1.0,
           color: color_name(keyword_value_from_args(args, :color)) || "red"
         )
       end
@@ -230,21 +231,67 @@ module Spwgl
         node.name.to_s if %i[red green blue white black].include?(node.name)
       end
 
-      def numeric_literal(node)
+      def draw_locals(draw)
+        locals = {}
+        statement_nodes(draw.body).each do |node|
+          next unless node.is_a?(Prism::LocalVariableWriteNode)
+
+          value = static_value(node.value, locals)
+          locals[node.name.to_sym] = value if value
+        end
+        locals
+      end
+
+      def static_value(node, locals)
+        numeric_value(node, locals) || vec2_value(node, locals)
+      end
+
+      def numeric_value(node, locals)
         case node
         when Prism::IntegerNode, Prism::FloatNode
           node.value
+        when Prism::LocalVariableReadNode
+          value = locals[node.name.to_sym]
+          value if value.is_a?(Numeric)
+        when Prism::CallNode
+          numeric_expression(node, locals)
         else
           nil
         end
       end
 
-      def vec2_literal(node)
+      def numeric_expression(node, locals)
+        return nil unless %i[+ - * /].include?(node.name)
+
+        left = numeric_value(node.receiver, locals)
+        right = numeric_value(argument_nodes(node).first, locals)
+        return nil unless left && right
+
+        case node.name
+        when :+ then left + right
+        when :- then left - right
+        when :* then left * right
+        when :/ then right.zero? ? nil : left / right
+        end
+      end
+
+      def vec2_value(node, locals)
+        if node.is_a?(Prism::LocalVariableReadNode)
+          value = locals[node.name.to_sym]
+          return value if value.is_a?(Array) && value.length == 2
+        end
+
         return nil unless node.is_a?(Prism::CallNode)
         return nil unless node.name == :new && const_path(node.receiver) == "Vec2"
 
-        values = argument_nodes(node).first(2).map { |arg| numeric_literal(arg) }
+        values = argument_nodes(node).first(2).map { |arg| numeric_value(arg, locals) }
         values.all? ? values : nil
+      end
+
+      def statement_nodes(statements)
+        return [] unless statements&.respond_to?(:body)
+
+        statements.body || []
       end
 
       def keyword_value(node, key)

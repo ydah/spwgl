@@ -200,9 +200,28 @@ class WGSLBackendTest < Minitest::Test
       end
     RUBY
 
-    assert_includes wgsl, "fn gamma_correct(c: vec3<f32>) -> vec3<f32>"
+    assert_includes wgsl, "fn helper_fs_gamma_correct(c: vec3<f32>) -> vec3<f32>"
     assert_includes wgsl, "return vec3<f32>(pow(c.x, 2.2), pow(c.y, 2.2), pow(c.z, 2.2));"
-    assert_includes wgsl, "let adjusted = gamma_correct(normal);"
+    assert_includes wgsl, "let adjusted = helper_fs_gamma_correct(normal);"
+  end
+
+  def test_mangles_reserved_wgsl_identifiers
+    wgsl = compile(<<~RUBY)
+      class ReservedFS < Spwgl::FragmentShader
+        uniform :var, Float
+        fs_out :fn, Color
+
+        def main
+          let = var
+          fn = Color.rgba(let, let, let, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "var_spwgl: f32"
+    assert_includes wgsl, "fn_spwgl: vec4<f32>"
+    assert_includes wgsl, "let let_spwgl = reserved_fs_uniforms.var_spwgl;"
+    assert_includes wgsl, "return vec4<f32>(let_spwgl, let_spwgl, let_spwgl, 1.0);"
   end
 
   def test_generates_color_hex_literal

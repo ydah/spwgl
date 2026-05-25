@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
 
+require_relative "wgsl_identifiers"
+
 module Spwgl
   module Codegen
     class ShaderManifest
@@ -34,6 +36,7 @@ module Spwgl
         values.each_with_index.map do |decl, index|
           {
             name: decl.name,
+            wgsl_name: WGSLIdentifiers.ident(decl.name),
             type: decl.type,
             location: index
           }
@@ -47,7 +50,7 @@ module Spwgl
 
         unless numeric_uniforms.empty?
           bindings << {
-            name: "#{underscore(shader.class_name)}_uniforms",
+            name: WGSLIdentifiers.uniform_var(shader.class_name),
             kind: "uniform_buffer",
             group: 1,
             binding: 0,
@@ -59,6 +62,7 @@ module Spwgl
           binding = numeric_uniforms.empty? ? index : index + 1
           bindings << {
             name: decl.name,
+            wgsl_name: WGSLIdentifiers.ident(decl.name),
             type: decl.type,
             kind: "texture",
             group: 1,
@@ -66,6 +70,7 @@ module Spwgl
           }
           bindings << {
             name: :"#{decl.name}_sampler",
+            wgsl_name: :"#{WGSLIdentifiers.ident(decl.name)}_sampler",
             kind: "sampler",
             group: 1,
             binding: binding + texture_uniforms.length
@@ -76,18 +81,11 @@ module Spwgl
       end
 
       def entry_name(shader)
-        "#{underscore(shader.class_name)}_main"
+        WGSLIdentifiers.entry_name(shader.class_name)
       end
 
       def texture_type?(type)
         type == "Texture2D"
-      end
-
-      def underscore(name)
-        name.gsub(/::/, "_")
-            .gsub(/([A-Z]+)([A-Z][a-z])/, "\\1_\\2")
-            .gsub(/([a-z\d])([A-Z])/, "\\1_\\2")
-            .downcase
       end
     end
   end
