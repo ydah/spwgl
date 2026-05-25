@@ -35,15 +35,16 @@ module Spwgl
         usage
         1
       end
+    rescue ArgumentError, Frontend::Parser::LoadError, Frontend::Parser::ParseError => error
+      @stderr.puts error.message
+      1
     end
 
     private
 
     def build(args)
-      input = args.first || "app.rb"
-      dist_dir = File.join(@root, "dist")
+      input, dist_dir = build_options(args)
       programs = parse_graph(input)
-      program = programs.first
       extractions = programs.map { |parsed| Frontend::ShaderExtractor.extract(parsed) }
       shaders = extractions.flat_map(&:shaders)
 
@@ -53,12 +54,31 @@ module Spwgl
       FileUtils.mkdir_p(dist_dir)
       File.write(File.join(dist_dir, "shaders.wgsl"), Codegen::WGSLBackend.generate(shaders))
       artifact = Codegen::WasmBackend.new(root: @root).build(input, dist_dir)
-      Bundler::HTMLPackager.new(root: @root).package(dist_dir: dist_dir, title: title_from(program.source))
-      write_build_metadata(dist_dir, input)
+      Bundler::HTMLPackager.new(root: @root).package(dist_dir: dist_dir, title: title_from(programs))
+      write_build_metadata(dist_dir, input, programs, artifact)
 
-      @stdout.puts "built #{input} -> dist/ (#{artifact.mode})"
+      @stdout.puts "built #{input} -> #{dist_dir}/ (#{artifact.mode})"
       artifact.diagnostics.each { |message| @stdout.puts "note: #{message}" }
       0
+    end
+
+    def build_options(args)
+      input = nil
+      dist_dir = File.join(@root, "dist")
+      index = 0
+      while index < args.length
+        case args[index]
+        when "--out-dir"
+          index += 1
+          raise ArgumentError, "--out-dir requires a path" unless args[index]
+
+          dist_dir = File.expand_path(args[index])
+        else
+          input ||= args[index]
+        end
+        index += 1
+      end
+      [input || "app.rb", dist_dir]
     end
 
     def validate_shaders(shaders)
@@ -89,32 +109,78 @@ module Spwgl
       0
     end
 
-    def title_from(source)
-      source[/title:\s*["']([^"']+)["']/, 1] || "spwgl"
+    def title_from(programs)
+      programs.each do |program|
+        call = find_run_call(program.prism)
+        next unless call
+
+        title = keyword_value(call, :title)
+        return title.unescaped if title.is_a?(Prism::StringNode)
+      end
+      "spwgl"
     end
 
     def parse_graph(input)
-      seen = {}
-      queue = [File.expand_path(input)]
-      programs = []
-      until queue.empty?
-        path = queue.shift
-        next if seen[path]
-
-        seen[path] = true
-        program = Frontend::Parser.parse(path)
-        programs << program
-        queue.concat(program.required_paths.reject { |required| seen[required] })
-      end
-      programs
+      Frontend::Parser.parse_graph(input)
     end
 
-    def write_build_metadata(dist_dir, input)
+    def write_build_metadata(dist_dir, input, programs, artifact)
       metadata = {
         source: File.expand_path(input),
+        dependencies: programs.map(&:path),
+        mode: artifact.mode,
         built_at: Time.now.to_f
       }
       File.write(File.join(dist_dir, "spwgl-build.json"), JSON.pretty_generate(metadata))
+    end
+
+    def find_run_call(root)
+      find_node(root) do |node|
+        next false unless node.is_a?(Prism::CallNode)
+        next false unless node.name == :run
+
+        const_path(node.receiver) == "Spwgl"
+      end
+    end
+
+    def keyword_value(node, key)
+      args = node&.arguments&.arguments || []
+      keyword_hash = args.find { |arg| arg.is_a?(Prism::KeywordHashNode) }
+      return nil unless keyword_hash
+
+      assoc = keyword_hash.elements.find { |element| element.key.is_a?(Prism::SymbolNode) && element.key.unescaped.to_sym == key }
+      assoc&.value
+    end
+
+    def const_path(node)
+      case node
+      when Prism::ConstantReadNode
+        node.name.to_s
+      when Prism::ConstantPathNode
+        parent = const_path(node.parent)
+        parent.empty? ? node.name.to_s : "#{parent}::#{node.name}"
+      else
+        node&.slice.to_s
+      end
+    end
+
+    def find_node(root, &block)
+      found = nil
+      walk(root) do |node|
+        next if found
+
+        found = node if block.call(node)
+      end
+      found
+    end
+
+    def walk(node, &block)
+      return unless node
+
+      yield node
+      return unless node.respond_to?(:child_nodes)
+
+      node.child_nodes.compact.each { |child| walk(child, &block) }
     end
 
     def usage

@@ -11,16 +11,23 @@ module Spwgl
   module Frontend
     class Parser
       class ParseError < StandardError; end
+      class LoadError < StandardError; end
 
       def self.parse(path)
         new.parse(path)
       end
 
+      def self.parse_graph(path)
+        new.parse_graph(path)
+      end
+
       def parse(path)
         full_path = Pathname(path).expand_path
+        raise LoadError, "#{full_path}: file not found" unless full_path.file?
+
         source = full_path.read
         result = Prism.parse(source, filepath: full_path.to_s)
-        raise ParseError, format_errors(result.errors) if result.failure?
+        raise ParseError, format_errors(full_path, result.errors) if result.failure?
 
         AST::Program.new(
           path: full_path.to_s,
@@ -30,12 +37,30 @@ module Spwgl
         )
       end
 
+      def parse_graph(path)
+        seen = {}
+        queue = [Pathname(path).expand_path.to_s]
+        programs = []
+
+        until queue.empty?
+          current = queue.shift
+          next if seen[current]
+
+          seen[current] = true
+          program = parse(current)
+          programs << program
+          queue.concat(program.required_paths.sort.reject { |required| seen[required] })
+        end
+
+        programs
+      end
+
       private
 
-      def format_errors(errors)
+      def format_errors(path, errors)
         errors.map do |error|
           location = error.location
-          "#{location.start_line}:#{location.start_column}: #{error.message}"
+          "#{path}:#{location.start_line}:#{location.start_column}: #{error.message}"
         end.join("\n")
       end
 
@@ -65,4 +90,3 @@ module Spwgl
     end
   end
 end
-

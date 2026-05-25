@@ -7,8 +7,6 @@ require "codegen/graphics_app_compiler"
 class GraphicsAppCompilerTest < Minitest::Test
   def test_extracts_run_config_and_draw_commands_from_ast
     plan = compile(<<~RUBY)
-      require_relative "spwgl"
-
       class Demo < Spwgl::App
         def draw
           clear(Color.hex("#112233"))
@@ -48,6 +46,51 @@ class GraphicsAppCompilerTest < Minitest::Test
     RUBY
 
     assert_equal "phong", plan.kind
+  end
+
+  def test_finds_app_class_in_required_file
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "demo.rb"), <<~RUBY)
+        class Demo < Spwgl::App
+          def draw
+            Canvas2D.draw_rect(1, 2, 3, 4, color: Color.green)
+          end
+        end
+      RUBY
+      File.write(File.join(dir, "app.rb"), <<~RUBY)
+        require_relative "demo"
+        Spwgl.run(Demo, width: 320, height: 200, title: "Required Demo")
+      RUBY
+
+      plan = Spwgl::Codegen::GraphicsAppCompiler.compile(File.join(dir, "app.rb"))
+
+      assert_equal "Required Demo", plan.title
+      assert_equal 1, plan.rects.length
+      assert_equal "green", plan.rects.first.color
+    end
+  end
+
+  def test_finds_run_call_in_required_file
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, "run.rb"), <<~RUBY)
+        Spwgl.run(Demo, width: 400, height: 300, title: "Required Run")
+      RUBY
+      File.write(File.join(dir, "app.rb"), <<~RUBY)
+        require_relative "run"
+
+        class Demo < Spwgl::App
+          def draw
+            Canvas2D.draw_circle(10, 11, 12, color: Color.blue)
+          end
+        end
+      RUBY
+
+      plan = Spwgl::Codegen::GraphicsAppCompiler.compile(File.join(dir, "app.rb"))
+
+      assert_equal "Required Run", plan.title
+      assert_equal 400, plan.width
+      assert_equal 1, plan.circles.length
+    end
   end
 
   def test_rejects_non_graphics_program

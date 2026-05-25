@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: MIT
+
+require "tmpdir"
+require_relative "../test_helper"
+require "codegen/wasm_backend"
+
+class WasmBackendTest < Minitest::Test
+  NoToolchainBackend = Class.new(Spwgl::Codegen::WasmBackend) do
+    private
+
+    def real_toolchain_available?
+      false
+    end
+
+    def emcc_path
+      nil
+    end
+  end
+
+  def test_non_graphics_program_uses_console_js_fallback
+    Dir.mktmpdir do |dir|
+      input = File.join(dir, "hello.rb")
+      dist = File.join(dir, "dist")
+      File.write(input, 'puts "hi"')
+
+      artifact = NoToolchainBackend.new(root: dir).build(input, dist)
+      app_js = File.read(File.join(dist, "app.js"))
+
+      assert_equal :js_fallback, artifact.mode
+      assert_nil artifact.app_wasm
+      assert_includes app_js, 'console.log("hi");'
+      assert_includes app_js, 'kind":"console"'
+    end
+  end
+
+  def test_build_removes_stale_wasm_when_falling_back
+    Dir.mktmpdir do |dir|
+      input = File.join(dir, "hello.rb")
+      dist = File.join(dir, "dist")
+      FileUtils.mkdir_p(dist)
+      File.write(input, 'puts "hi"')
+      File.write(File.join(dist, "app.wasm"), "stale")
+
+      NoToolchainBackend.new(root: dir).build(input, dist)
+
+      refute_path_exists File.join(dist, "app.wasm")
+    end
+  end
+end

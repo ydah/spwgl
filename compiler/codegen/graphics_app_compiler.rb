@@ -19,12 +19,12 @@ module Spwgl
       end
 
       def compile(input_path)
-        program = Frontend::Parser.parse(input_path)
-        run_call = find_run_call(program.prism)
+        programs = Frontend::Parser.parse_graph(input_path)
+        run_call = find_run_call(programs)
         raise NotGraphicsApp, "Spwgl.run not found" unless run_call
 
         app_class_name = run_call ? const_path(argument_nodes(run_call).first) : nil
-        app_class = find_app_class(program.prism, app_class_name)
+        app_class = find_app_class(programs, app_class_name)
         raise NotGraphicsApp, "App class not found" unless app_class
 
         GraphicsPlan.new(
@@ -41,22 +41,30 @@ module Spwgl
 
       private
 
-      def find_run_call(root)
-        find_node(root) do |node|
-          next false unless node.is_a?(Prism::CallNode)
-          next false unless node.name == :run
+      def find_run_call(programs)
+        programs.each do |program|
+          node = find_node(program.prism) do |candidate|
+            next false unless candidate.is_a?(Prism::CallNode)
+            next false unless candidate.name == :run
 
-          const_path(node.receiver) == "Spwgl"
+            const_path(candidate.receiver) == "Spwgl"
+          end
+          return node if node
         end
+        nil
       end
 
-      def find_app_class(root, app_class_name)
-        find_node(root) do |node|
-          next false unless node.is_a?(Prism::ClassNode)
-          next true if app_class_name && const_path(node.constant_path) == app_class_name
+      def find_app_class(programs, app_class_name)
+        programs.each do |program|
+          node = find_node(program.prism) do |candidate|
+            next false unless candidate.is_a?(Prism::ClassNode)
+            next true if app_class_name && const_path(candidate.constant_path) == app_class_name
 
-          %w[Spwgl::App App].include?(const_path(node.superclass))
+            %w[Spwgl::App App].include?(const_path(candidate.superclass))
+          end
+          return node if node
         end
+        nil
       end
 
       def run_title(run_call)

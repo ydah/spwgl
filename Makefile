@@ -6,7 +6,7 @@ all: build test
 
 deps:
 	@bundle install
-	@npm install
+	@npm ci
 	@test -x ../spinel/spinel || (echo "missing ../spinel/spinel; set SPWGL_SPINEL_PATH when building" && exit 1)
 
 bootstrap: deps
@@ -21,10 +21,7 @@ bundle:
 	@bin/spwgl build examples/01_hello_quad/app.rb
 
 test:
-	@ruby -Itest -Iruntime/ruby -Icompiler test/runtime/math_test.rb
-	@ruby -Itest -Iruntime/ruby -Icompiler test/compiler/graphics_app_compiler_test.rb
-	@ruby -Itest -Iruntime/ruby -Icompiler test/compiler/ssl_validator_test.rb
-	@ruby -Itest -Iruntime/ruby -Icompiler test/compiler/wgsl_backend_test.rb
+	@ruby -Itest -Iruntime/ruby -Icompiler -e 'Dir["test/**/*_test.rb"].sort.each { |path| require File.expand_path(path) }'
 
 lint:
 	@ruby -c compiler/main.rb
