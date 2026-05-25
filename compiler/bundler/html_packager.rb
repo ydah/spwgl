@@ -105,6 +105,8 @@ module Spwgl
               this.height = 600;
               this.clearColor = [0, 0, 0, 1];
               this.rects = [];
+              this.lines = [];
+              this.circles = [];
               this.rectBuffer = null;
               this.rectBufferCapacity = 0;
               this.cube = null;
@@ -161,6 +163,8 @@ module Spwgl
             beginFrame(color) {
               this.clearColor = Array.isArray(color) ? color : hexToRgba(color);
               this.rects = [];
+              this.lines = [];
+              this.circles = [];
             }
 
             drawRect(x, y, w, h, colorName) {
@@ -168,24 +172,11 @@ module Spwgl
             }
 
             drawCircle(x, y, radius, colorName) {
-              const segments = 20;
-              for (let i = 0; i < segments; i += 1) {
-                const a0 = (Math.PI * 2 * i) / segments;
-                const a1 = (Math.PI * 2 * (i + 1)) / segments;
-                const cx = x + Math.cos((a0 + a1) / 2) * radius * 0.5;
-                const cy = y + Math.sin((a0 + a1) / 2) * radius * 0.5;
-                const w = Math.max(2, Math.abs(Math.cos(a0) - Math.cos(a1)) * radius + radius * 0.12);
-                const h = Math.max(2, Math.abs(Math.sin(a0) - Math.sin(a1)) * radius + radius * 0.12);
-                this.drawRect(cx - w / 2, cy - h / 2, w, h, colorName);
-              }
+              this.circles.push({ x, y, radius, color: colors[colorName] || colors.red });
             }
 
             drawLine(x1, y1, x2, y2, width, colorName) {
-              const minX = Math.min(x1, x2) - width / 2;
-              const minY = Math.min(y1, y2) - width / 2;
-              const w = Math.max(width, Math.abs(x2 - x1) + width);
-              const h = Math.max(width, Math.abs(y2 - y1) + width);
-              this.drawRect(minX, minY, w, h, colorName);
+              this.lines.push({ x1, y1, x2, y2, width, color: colors[colorName] || colors.red });
             }
 
             async loadImage(id, url) {
@@ -358,7 +349,7 @@ module Spwgl
 
             endFrame() {
               window.__spwglFrameCount = (window.__spwglFrameCount || 0) + 1;
-              window.__spwglLastDrawCount = this.rects.length + (this.cube ? 1 : 0);
+              window.__spwglLastDrawCount = this.rects.length + this.lines.length + this.circles.length + (this.cube ? 1 : 0);
               const encoder = this.device.createCommandEncoder();
               const pass = encoder.beginRenderPass({
                 colorAttachments: [{
@@ -374,7 +365,7 @@ module Spwgl
                 }]
               });
 
-              const vertices = this.rectVertices();
+              const vertices = this.shapeVertices();
               if (vertices.length > 0) {
                 const buffer = this.ensureRectBuffer(vertices.byteLength);
                 this.device.queue.writeBuffer(buffer, 0, vertices);
@@ -568,24 +559,70 @@ module Spwgl
               return this.rectBuffer;
             }
 
-            rectVertices() {
+            shapeVertices() {
               const data = [];
               for (const rect of this.rects) {
-                const x0 = (rect.x / this.width) * 2 - 1;
-                const x1 = ((rect.x + rect.w) / this.width) * 2 - 1;
-                const y0 = 1 - (rect.y / this.height) * 2;
-                const y1 = 1 - ((rect.y + rect.h) / this.height) * 2;
-                const c = rect.color;
-                data.push(
-                  x0, y0, c[0], c[1], c[2], c[3],
-                  x1, y0, c[0], c[1], c[2], c[3],
-                  x1, y1, c[0], c[1], c[2], c[3],
-                  x0, y0, c[0], c[1], c[2], c[3],
-                  x1, y1, c[0], c[1], c[2], c[3],
-                  x0, y1, c[0], c[1], c[2], c[3]
-                );
+                this.pushRectVertices(data, rect.x, rect.y, rect.w, rect.h, rect.color);
+              }
+              for (const line of this.lines) {
+                this.pushLineVertices(data, line);
+              }
+              for (const circle of this.circles) {
+                this.pushCircleVertices(data, circle);
               }
               return new Float32Array(data);
+            }
+
+            pushRectVertices(data, x, y, w, h, color) {
+              const x0 = (x / this.width) * 2 - 1;
+              const x1 = ((x + w) / this.width) * 2 - 1;
+              const y0 = 1 - (y / this.height) * 2;
+              const y1 = 1 - ((y + h) / this.height) * 2;
+              data.push(
+                x0, y0, color[0], color[1], color[2], color[3],
+                x1, y0, color[0], color[1], color[2], color[3],
+                x1, y1, color[0], color[1], color[2], color[3],
+                x0, y0, color[0], color[1], color[2], color[3],
+                x1, y1, color[0], color[1], color[2], color[3],
+                x0, y1, color[0], color[1], color[2], color[3]
+              );
+            }
+
+            pushLineVertices(data, line) {
+              const dx = line.x2 - line.x1;
+              const dy = line.y2 - line.y1;
+              const length = Math.hypot(dx, dy);
+              if (length <= 0) return;
+
+              const nx = (-dy / length) * line.width * 0.5;
+              const ny = (dx / length) * line.width * 0.5;
+              const points = [
+                [line.x1 + nx, line.y1 + ny],
+                [line.x2 + nx, line.y2 + ny],
+                [line.x2 - nx, line.y2 - ny],
+                [line.x1 - nx, line.y1 - ny]
+              ];
+              this.pushTrianglePoints(data, [points[0], points[1], points[2], points[0], points[2], points[3]], line.color);
+            }
+
+            pushCircleVertices(data, circle) {
+              const segments = Math.max(12, Math.ceil(circle.radius * 0.75));
+              const center = [circle.x, circle.y];
+              for (let i = 0; i < segments; i += 1) {
+                const a0 = (Math.PI * 2 * i) / segments;
+                const a1 = (Math.PI * 2 * (i + 1)) / segments;
+                this.pushTrianglePoints(data, [
+                  center,
+                  [circle.x + Math.cos(a0) * circle.radius, circle.y + Math.sin(a0) * circle.radius],
+                  [circle.x + Math.cos(a1) * circle.radius, circle.y + Math.sin(a1) * circle.radius]
+                ], circle.color);
+              }
+            }
+
+            pushTrianglePoints(data, points, color) {
+              for (const [x, y] of points) {
+                data.push((x / this.width) * 2 - 1, 1 - (y / this.height) * 2, color[0], color[1], color[2], color[3]);
+              }
             }
           }
 

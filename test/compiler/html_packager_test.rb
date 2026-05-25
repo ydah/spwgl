@@ -17,6 +17,20 @@ class HTMLPackagerTest < Minitest::Test
     end
   end
 
+  def test_embedded_runtime_generates_real_line_and_circle_geometry
+    Dir.mktmpdir do |dir|
+      Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
+      runtime = File.read(File.join(dir, "spwgl-rt.js"))
+
+      assert_includes runtime, "this.lines = []"
+      assert_includes runtime, "this.circles = []"
+      assert_includes runtime, "pushLineVertices"
+      assert_includes runtime, "pushCircleVertices"
+      assert_includes runtime, "shapeVertices()"
+      refute_includes runtime, "const minX = Math.min(x1, x2)"
+    end
+  end
+
   def test_embedded_runtime_has_separate_error_overlays_and_resize
     Dir.mktmpdir do |dir|
       Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
