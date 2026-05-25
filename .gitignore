@@ -1,0 +1,25 @@
+# Ruby
+/.bundle/
+/vendor/bundle/
+*.gem
+.ruby-version
+
+# Node
+/node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-lock.yaml
+
+# Build outputs
+/dist/
+/build/
+/tmp/
+*.wasm
+*.wasm.map
+*.js.map
+
+# OS/editor
+.DS_Store
+.idea/
+.vscode/
+*.swp

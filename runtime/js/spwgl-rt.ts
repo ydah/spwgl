@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+
+import type { GeneratedAppModule, Rgba, SpwglAppConfig, SpwglRuntime } from "./types";
+
+const colors: Record<string, Rgba> = {
+  red: [1, 0, 0, 1],
+  green: [0, 1, 0, 1],
+  blue: [0, 0.2, 1, 1],
+  white: [1, 1, 1, 1],
+  black: [0, 0, 0, 1]
+};
+
+class CanvasRuntime implements SpwglRuntime {
+  private readonly context: CanvasRenderingContext2D;
+
+  constructor(private readonly canvas: HTMLCanvasElement) {
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("2D canvas context is unavailable");
+    this.context = context;
+  }
+
+  configure(config: SpwglAppConfig): void {
+    document.title = config.title ?? "spwgl";
+    this.canvas.width = config.width ?? 800;
+    this.canvas.height = config.height ?? 600;
+  }
+
+  beginFrame(color: string | Rgba): void {
+    const rgba = typeof color === "string" ? this.hexToRgba(color) : color;
+    this.context.fillStyle = this.rgbaCss(rgba);
+    this.context.fillRect(0, 0, this.canvas.width, this.canvas.height);
+  }
+
+  drawRect(x: number, y: number, w: number, h: number, colorName: string): void {
+    this.context.fillStyle = this.rgbaCss(colors[colorName] ?? colors.red);
+    this.context.fillRect(x, y, w, h);
+  }
+
+  drawCircle(x: number, y: number, radius: number, colorName: string): void {
+    this.context.fillStyle = this.rgbaCss(colors[colorName] ?? colors.red);
+    this.context.beginPath();
+    this.context.arc(x, y, radius, 0, Math.PI * 2);
+    this.context.fill();
+  }
+
+  drawLine(x1: number, y1: number, x2: number, y2: number, width: number, colorName: string): void {
+    this.context.strokeStyle = this.rgbaCss(colors[colorName] ?? colors.red);
+    this.context.lineWidth = width;
+    this.context.beginPath();
+    this.context.moveTo(x1, y1);
+    this.context.lineTo(x2, y2);
+    this.context.stroke();
+  }
+
+  endFrame(): void {}
+
+  private hexToRgba(hex: string): Rgba {
+    const value = hex.replace("#", "");
+    return [
+      Number.parseInt(value.slice(0, 2), 16) / 255,
+      Number.parseInt(value.slice(2, 4), 16) / 255,
+      Number.parseInt(value.slice(4, 6), 16) / 255,
+      value.length >= 8 ? Number.parseInt(value.slice(6, 8), 16) / 255 : 1
+    ];
+  }
+
+  private rgbaCss(rgba: Rgba): string {
+    return `rgba(${Math.round(rgba[0] * 255)}, ${Math.round(rgba[1] * 255)}, ${Math.round(rgba[2] * 255)}, ${rgba[3]})`;
+  }
+}
+
+const isGeneratedAppModule = (value: unknown): value is GeneratedAppModule => {
+  if (typeof value !== "object" || value === null) return false;
+
+  const candidate = value as Partial<Record<keyof GeneratedAppModule, unknown>>;
+  return typeof candidate.setupApp === "function" && typeof candidate.frame === "function";
+};
+
+const loadAppModule = async (): Promise<GeneratedAppModule> => {
+  const moduleUrl = new URL("./app.js", import.meta.url).href;
+  const loaded: unknown = await import(moduleUrl);
+  if (!isGeneratedAppModule(loaded)) {
+    throw new Error("app.js does not expose setupApp/runtime frame functions");
+  }
+  return loaded;
+};
+
+const main = async (): Promise<void> => {
+  const overlay = document.getElementById("webgpu-required");
+  if (!navigator.gpu) {
+    if (overlay) overlay.hidden = false;
+    return;
+  }
+
+  const canvas = document.getElementById("spwgl-canvas");
+  if (!(canvas instanceof HTMLCanvasElement)) throw new Error("canvas not found");
+  const runtime = new CanvasRuntime(canvas);
+  const appModule = await loadAppModule();
+  const { setupApp, frame } = appModule;
+  setupApp(runtime);
+  let previous = performance.now();
+  const tick = (now: number): void => {
+    const dt = (now - previous) / 1000;
+    previous = now;
+    frame(runtime, dt);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+};
+
+main().catch((error: unknown) => {
+  const overlay = document.getElementById("webgpu-required");
+  if (overlay) {
+    overlay.hidden = false;
+    overlay.textContent = error instanceof Error ? error.message : String(error);
+  }
+});

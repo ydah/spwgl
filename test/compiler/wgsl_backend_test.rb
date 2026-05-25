@@ -1,0 +1,219 @@
+# SPDX-License-Identifier: MIT
+
+require "tmpdir"
+require_relative "../test_helper"
+require "frontend/parser"
+require "frontend/shader_extractor"
+require "codegen/wgsl_backend"
+
+class WGSLBackendTest < Minitest::Test
+  def test_generates_fragment_shader
+    wgsl = compile(<<~RUBY)
+      class HelloFS < Spwgl::FragmentShader
+        fs_in :uv, Vec2
+        fs_out :color, Color
+
+        def main
+          color = Color.rgba(1.0, 0.0, 0.0, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "@fragment"
+    assert_includes wgsl, "fn hello_fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32>"
+    assert_includes wgsl, "return vec4<f32>(1.0, 0.0, 0.0, 1.0);"
+  end
+
+  def test_generates_vertex_shader_with_position
+    wgsl = compile(<<~RUBY)
+      class QuadVS < Spwgl::VertexShader
+        vs_in :position, Vec3
+        vs_out :v_pos, Vec3
+
+        def main
+          v_pos = position
+          gl_position = Vec4.new(position, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "@vertex"
+    assert_includes wgsl, "struct QuadVS_Out"
+    assert_includes wgsl, "@builtin(position) position: vec4<f32>"
+    assert_includes wgsl, "out.v_pos = position;"
+    assert_includes wgsl, "out.position = vec4<f32>(position, 1.0);"
+  end
+
+  def test_generates_texture_sample
+    wgsl = compile(<<~RUBY)
+      class TextureFS < Spwgl::FragmentShader
+        fs_in :uv, Vec2
+        uniform :tex, Texture2D
+        fs_out :color, Color
+
+        def main
+          color = tex.sample(uv)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "var tex: texture_2d<f32>"
+    assert_includes wgsl, "var tex_sampler: sampler"
+    assert_includes wgsl, "return textureSample(tex, tex_sampler, uv);"
+  end
+
+  def test_generates_numeric_uniform_struct
+    wgsl = compile(<<~RUBY)
+      class TimeFS < Spwgl::FragmentShader
+        uniform :time, Float
+        fs_out :color, Color
+
+        def main
+          pulse = Float.max(time, 0.0)
+          color = Color.rgba(pulse, 0.0, 1.0, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "struct TimeFS_Uniforms"
+    assert_includes wgsl, "@group(1) @binding(0) var<uniform> time_fs_uniforms"
+    assert_includes wgsl, "let pulse = max(time_fs_uniforms.time, 0.0);"
+  end
+
+  def test_generates_vertex_transform_uniform
+    wgsl = compile(<<~RUBY)
+      class TransformVS < Spwgl::VertexShader
+        vs_in :position, Vec3
+        uniform :mvp, Mat4
+
+        def main
+          gl_position = mvp * Vec4.new(position, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "mvp: mat4x4<f32>"
+    assert_includes wgsl, "out.position = (transform_vs_uniforms.mvp * vec4<f32>(position, 1.0));"
+  end
+
+  def test_generates_swizzle
+    wgsl = compile(<<~RUBY)
+      class SwizzleFS < Spwgl::FragmentShader
+        fs_in :tint, Color
+        fs_out :color, Color
+
+        def main
+          rgb = tint.rgb
+          color = Color.rgba(rgb.x, rgb.y, rgb.z, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "let rgb = tint.rgb;"
+    assert_includes wgsl, "return vec4<f32>(rgb.x, rgb.y, rgb.z, 1.0);"
+  end
+
+  def test_generates_pow
+    wgsl = compile(<<~RUBY)
+      class PowFS < Spwgl::FragmentShader
+        fs_in :uv, Vec2
+        fs_out :color, Color
+
+        def main
+          v = uv.x ** 2.2
+          color = Color.rgba(v, v, v, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "let v = pow(uv.x, 2.2);"
+  end
+
+  def test_generates_vector_operator
+    wgsl = compile(<<~RUBY)
+      class VecOpFS < Spwgl::FragmentShader
+        fs_in :uv, Vec2
+        fs_out :color, Color
+
+        def main
+          scaled = uv * 2.0
+          color = Color.rgba(scaled.x, scaled.y, 0.0, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "let scaled = (uv * 2.0);"
+  end
+
+  def test_generates_phong_like_fragment
+    wgsl = compile(<<~RUBY)
+      class LightFS < Spwgl::FragmentShader
+        fs_in :normal, Vec3
+        uniform :light_dir, Vec3
+        fs_out :color, Color
+
+        def main
+          n = normal.normalize
+          l = light_dir.normalize
+          d = Float.max(n.dot(l), 0.0)
+          color = Color.rgba(d, d, d, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "let l = normalize(light_fs_uniforms.light_dir);"
+    assert_includes wgsl, "let d = max(dot(n, l), 0.0);"
+  end
+
+  def test_generates_multiple_fragment_outputs
+    wgsl = compile(<<~RUBY)
+      class MultiOutFS < Spwgl::FragmentShader
+        fs_out :color, Color
+        fs_out :bright, Color
+
+        def main
+          color = Color.rgba(0.2, 0.3, 0.4, 1.0)
+          bright = Color.rgba(0.0, 0.0, 0.0, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "struct MultiOutFS_Out"
+    assert_includes wgsl, "@location(1) bright: vec4<f32>"
+    assert_includes wgsl, "out.bright = vec4<f32>(0.0, 0.0, 0.0, 1.0);"
+  end
+
+  def test_generates_user_shader_function
+    wgsl = compile(<<~RUBY)
+      class HelperFS < Spwgl::FragmentShader
+        fs_in :normal, Vec3
+        fs_out :color, Color
+
+        def main
+          adjusted = gamma_correct(normal)
+          color = Color.rgba(adjusted.x, adjusted.y, adjusted.z, 1.0)
+        end
+
+        def gamma_correct(c)
+          Vec3.new(c.x ** 2.2, c.y ** 2.2, c.z ** 2.2)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "fn gamma_correct(c: vec3<f32>) -> vec3<f32>"
+    assert_includes wgsl, "return vec3<f32>(pow(c.x, 2.2), pow(c.y, 2.2), pow(c.z, 2.2));"
+    assert_includes wgsl, "let adjusted = gamma_correct(normal);"
+  end
+
+  private
+
+  def compile(source)
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "shader.rb")
+      File.write(path, source)
+      program = Spwgl::Frontend::Parser.parse(path)
+      shaders = Spwgl::Frontend::ShaderExtractor.extract(program).shaders
+      return Spwgl::Codegen::WGSLBackend.generate(shaders)
+    end
+  end
+end

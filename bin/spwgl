@@ -1,0 +1,6 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+exec ruby -I"$ROOT/compiler" -I"$ROOT/runtime/ruby" "$ROOT/compiler/main.rb" "$@"

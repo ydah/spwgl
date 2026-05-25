@@ -1,0 +1,70 @@
+#!/usr/bin/env ruby
+# SPDX-License-Identifier: MIT
+
+require "json"
+require "webrick"
+
+root = File.expand_path("..", __dir__)
+dist = File.join(root, "dist")
+port = Integer(ENV.fetch("PORT", "3000"))
+watch = ARGV.include?("--watch")
+metadata_path = File.join(dist, "spwgl-build.json")
+
+unless Dir.exist?(dist)
+  warn "dist/ does not exist. Run bin/spwgl build <app.rb> first."
+  exit 1
+end
+
+server = WEBrick::HTTPServer.new(
+  BindAddress: "127.0.0.1",
+  Port: port,
+  DocumentRoot: dist,
+  AccessLog: [],
+  Logger: WEBrick::Log.new($stderr, WEBrick::Log::INFO)
+)
+
+server.mount_proc("/__spwgl_mtime") do |_request, response|
+  response["Content-Type"] = "application/json"
+  timestamp = Dir.glob(File.join(dist, "**", "*")).select { |path| File.file?(path) }.map { |path| File.mtime(path).to_f }.max || 0.0
+  response.body = JSON.generate({ mtime: timestamp, watch: watch })
+end
+
+def ruby_sources_mtime(root)
+  Dir.glob(File.join(root, "**", "*.rb"))
+     .reject { |path| path.include?("/node_modules/") || path.include?("/dist/") }
+     .select { |path| File.file?(path) }
+     .map { |path| File.mtime(path).to_f }
+     .max || 0.0
+end
+
+if watch
+  Thread.new do
+    source = nil
+    if File.exist?(metadata_path)
+      source = JSON.parse(File.read(metadata_path))["source"]
+    end
+    unless source && File.file?(source)
+      warn "watch rebuild disabled: build metadata is missing a source file"
+      next
+    end
+
+    last_seen = ruby_sources_mtime(root)
+    loop do
+      sleep 0.5
+      current = ruby_sources_mtime(root)
+      next unless current > last_seen
+
+      last_seen = current
+      ok = system(File.join(root, "bin", "spwgl"), "build", source)
+      warn "watch rebuild failed for #{source}" unless ok
+      last_seen = ruby_sources_mtime(root)
+    end
+  end
+end
+
+trap("INT") { server.shutdown }
+trap("TERM") { server.shutdown }
+
+puts "spwgl serving http://127.0.0.1:#{port}"
+puts "watch polling enabled" if watch
+server.start

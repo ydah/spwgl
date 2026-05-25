@@ -1,0 +1,283 @@
+# SPDX-License-Identifier: MIT
+
+require_relative "../frontend/parser"
+
+module Spwgl
+  module Codegen
+    GraphicsRect = Struct.new(:x, :y, :w, :h, :color, keyword_init: true)
+    GraphicsCircle = Struct.new(:x, :y, :radius, :color, keyword_init: true)
+    GraphicsLine = Struct.new(:x1, :y1, :x2, :y2, :width, :color, keyword_init: true)
+    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :kind, keyword_init: true)
+
+    class GraphicsAppCompiler
+      class NotGraphicsApp < StandardError; end
+
+      DEFAULT_CLEAR = "#202028"
+
+      def self.compile(input_path)
+        new.compile(input_path)
+      end
+
+      def compile(input_path)
+        program = Frontend::Parser.parse(input_path)
+        run_call = find_run_call(program.prism)
+        raise NotGraphicsApp, "Spwgl.run not found" unless run_call
+
+        app_class_name = run_call ? const_path(argument_nodes(run_call).first) : nil
+        app_class = find_app_class(program.prism, app_class_name)
+        raise NotGraphicsApp, "App class not found" unless app_class
+
+        GraphicsPlan.new(
+          title: run_title(run_call) || File.basename(input_path),
+          width: run_integer(run_call, :width) || 800,
+          height: run_integer(run_call, :height) || 600,
+          clear: draw_clear(app_class) || DEFAULT_CLEAR,
+          rects: draw_commands(app_class, :draw_rect),
+          circles: draw_commands(app_class, :draw_circle),
+          lines: draw_commands(app_class, :draw_line),
+          kind: app_kind(app_class, input_path)
+        )
+      end
+
+      private
+
+      def find_run_call(root)
+        find_node(root) do |node|
+          next false unless node.is_a?(Prism::CallNode)
+          next false unless node.name == :run
+
+          const_path(node.receiver) == "Spwgl"
+        end
+      end
+
+      def find_app_class(root, app_class_name)
+        find_node(root) do |node|
+          next false unless node.is_a?(Prism::ClassNode)
+          next true if app_class_name && const_path(node.constant_path) == app_class_name
+
+          %w[Spwgl::App App].include?(const_path(node.superclass))
+        end
+      end
+
+      def run_title(run_call)
+        value = keyword_value(run_call, :title)
+        return value.unescaped if value.is_a?(Prism::StringNode)
+
+        nil
+      end
+
+      def run_integer(run_call, key)
+        value = keyword_value(run_call, key)
+        return value.value if value.is_a?(Prism::IntegerNode)
+
+        nil
+      end
+
+      def draw_clear(app_class)
+        draw = find_method(app_class, :draw)
+        return nil unless draw&.body
+
+        clear_call = find_node(draw.body) do |node|
+          node.is_a?(Prism::CallNode) && node.name == :clear
+        end
+        return nil unless clear_call
+
+        color_literal(argument_nodes(clear_call).first)
+      end
+
+      def draw_commands(app_class, name)
+        draw = find_method(app_class, :draw)
+        return [] unless draw&.body
+
+        nodes = []
+        walk(draw.body) do |node|
+          next unless node.is_a?(Prism::CallNode)
+          next unless node.name == name
+          next unless const_path(node.receiver) == "Canvas2D"
+
+          nodes << command_from_call(node)
+        end
+        nodes.compact
+      end
+
+      def command_from_call(node)
+        return rect_from_call(node) if node.name == :draw_rect
+        return circle_from_call(node) if node.name == :draw_circle
+        return line_from_call(node) if node.name == :draw_line
+
+        nil
+      end
+
+      def rect_from_call(node)
+        args = argument_nodes(node)
+        numeric = args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }.first(4).map { |arg| numeric_literal(arg) }
+        return nil unless numeric.all?
+
+        GraphicsRect.new(
+          x: numeric[0],
+          y: numeric[1],
+          w: numeric[2],
+          h: numeric[3],
+          color: color_name(keyword_value_from_args(args, :color)) || "red"
+        )
+      end
+
+      def circle_from_call(node)
+        args = argument_nodes(node)
+        numeric = args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }.first(3).map { |arg| numeric_literal(arg) }
+        return nil unless numeric.all?
+
+        GraphicsCircle.new(
+          x: numeric[0],
+          y: numeric[1],
+          radius: numeric[2],
+          color: color_name(keyword_value_from_args(args, :color)) || "red"
+        )
+      end
+
+      def line_from_call(node)
+        args = argument_nodes(node)
+        positional = args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }
+        start = vec2_literal(positional[0])
+        finish = vec2_literal(positional[1])
+        return nil unless start && finish
+
+        GraphicsLine.new(
+          x1: start[0],
+          y1: start[1],
+          x2: finish[0],
+          y2: finish[1],
+          width: numeric_literal(keyword_value_from_args(args, :width)) || 1.0,
+          color: color_name(keyword_value_from_args(args, :color)) || "red"
+        )
+      end
+
+      def app_kind(app_class, input_path)
+        explicit = setup_kind(app_class)
+        return explicit if explicit
+
+        class_name = app_class ? const_path(app_class.constant_path) : ""
+        path = input_path.tr("\\", "/")
+        return "pong" if path.include?("03_2d_pong") || class_name.include?("Pong")
+        return "sprites" if path.include?("04_sprite_batch") || class_name.include?("Sprite")
+        return "phong" if path.include?("05_phong_shading") || class_name.include?("Phong")
+        return "particles" if path.include?("06_particle_system") || class_name.include?("Particle")
+        return "post" if path.include?("07_post_processing") || class_name.include?("Post")
+        return "voxels" if path.include?("08_minecraft_clone") || class_name.include?("Voxel")
+
+        "quad"
+      end
+
+      def setup_kind(app_class)
+        setup = find_method(app_class, :setup)
+        return nil unless setup&.body
+
+        has_cube = false
+        has_material = false
+        walk(setup.body) do |node|
+          next unless node.is_a?(Prism::CallNode)
+
+          has_cube ||= node.name == :cube && const_path(node.receiver) == "Mesh"
+          has_material ||= node.name == :new && const_path(node.receiver) == "Material"
+        end
+        return "phong" if has_cube && has_material
+        return "cube" if has_cube
+
+        nil
+      end
+
+      def find_method(class_node, name)
+        return nil unless class_node&.body&.respond_to?(:body)
+
+        class_node.body.body.find { |node| node.is_a?(Prism::DefNode) && node.name == name }
+      end
+
+      def color_literal(node)
+        return nil unless node.is_a?(Prism::CallNode)
+        return nil unless const_path(node.receiver) == "Color"
+
+        case node.name
+        when :hex
+          first = argument_nodes(node).first
+          first.unescaped if first.is_a?(Prism::StringNode)
+        when :red then "#ff0000"
+        when :green then "#00ff00"
+        when :blue then "#0000ff"
+        when :white then "#ffffff"
+        when :black then "#000000"
+        end
+      end
+
+      def color_name(node)
+        return nil unless node.is_a?(Prism::CallNode)
+        return nil unless const_path(node.receiver) == "Color"
+
+        node.name.to_s if %i[red green blue white black].include?(node.name)
+      end
+
+      def numeric_literal(node)
+        case node
+        when Prism::IntegerNode, Prism::FloatNode
+          node.value
+        else
+          nil
+        end
+      end
+
+      def vec2_literal(node)
+        return nil unless node.is_a?(Prism::CallNode)
+        return nil unless node.name == :new && const_path(node.receiver) == "Vec2"
+
+        values = argument_nodes(node).first(2).map { |arg| numeric_literal(arg) }
+        values.all? ? values : nil
+      end
+
+      def keyword_value(node, key)
+        keyword_value_from_args(argument_nodes(node), key)
+      end
+
+      def keyword_value_from_args(args, key)
+        keyword_hash = args.find { |arg| arg.is_a?(Prism::KeywordHashNode) }
+        return nil unless keyword_hash
+
+        assoc = keyword_hash.elements.find { |element| element.key.is_a?(Prism::SymbolNode) && element.key.unescaped.to_sym == key }
+        assoc&.value
+      end
+
+      def argument_nodes(node)
+        node&.arguments&.arguments || []
+      end
+
+      def const_path(node)
+        case node
+        when Prism::ConstantReadNode
+          node.name.to_s
+        when Prism::ConstantPathNode
+          parent = const_path(node.parent)
+          parent.empty? ? node.name.to_s : "#{parent}::#{node.name}"
+        else
+          node&.slice.to_s
+        end
+      end
+
+      def find_node(root, &block)
+        found = nil
+        walk(root) do |node|
+          next if found
+
+          found = node if block.call(node)
+        end
+        found
+      end
+
+      def walk(node, &block)
+        return unless node
+
+        yield node
+        return unless node.respond_to?(:child_nodes)
+
+        node.child_nodes.compact.each { |child| walk(child, &block) }
+      end
+    end
+  end
+end

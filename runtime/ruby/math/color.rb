@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: MIT
+
+require_relative "vec"
+
+module Spwgl
+  class Color
+    attr_accessor :r, :g, :b, :a
+
+    def initialize(r = 0.0, g = 0.0, b = 0.0, a = 1.0)
+      if r.is_a?(Vec3)
+        @r = r.x
+        @g = r.y
+        @b = r.z
+        @a = g.to_f
+      else
+        @r = r.to_f
+        @g = g.to_f
+        @b = b.to_f
+        @a = a.to_f
+      end
+    end
+
+    def self.rgb(r, g, b)
+      new(r, g, b, 1.0)
+    end
+
+    def self.rgba(r, g, b, a)
+      new(r, g, b, a)
+    end
+
+    def self.hex(value)
+      hex = value.to_s.delete_prefix("#")
+      raise ArgumentError, "hex color must be RRGGBB or RRGGBBAA" unless [6, 8].include?(hex.length)
+
+      channels = hex.scan(/../).map { |part| part.to_i(16) / 255.0 }
+      channels << 1.0 if channels.length == 3
+      new(*channels)
+    end
+
+    def self.white
+      rgb(1.0, 1.0, 1.0)
+    end
+
+    def self.black
+      rgb(0.0, 0.0, 0.0)
+    end
+
+    def self.red
+      rgb(1.0, 0.0, 0.0)
+    end
+
+    def self.green
+      rgb(0.0, 1.0, 0.0)
+    end
+
+    def self.blue
+      rgb(0.0, 0.0, 1.0)
+    end
+
+    def rgb
+      Vec3.new(@r, @g, @b)
+    end
+
+    def rgba
+      Vec4.new(@r, @g, @b, @a)
+    end
+
+    def ==(other)
+      other.is_a?(Color) && to_a == other.to_a
+    end
+
+    def to_a
+      [@r, @g, @b, @a]
+    end
+  end
+end
+
+Color = Spwgl::Color unless Object.const_defined?(:Color)
+

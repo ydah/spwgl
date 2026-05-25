@@ -1,0 +1,614 @@
+# SPDX-License-Identifier: MIT
+
+require "fileutils"
+
+module Spwgl
+  module Bundler
+    class HTMLPackager
+      def initialize(root: Dir.pwd)
+        @root = root
+      end
+
+      def package(dist_dir:, title: "spwgl")
+        FileUtils.mkdir_p(dist_dir)
+        File.write(File.join(dist_dir, "index.html"), html(title))
+        File.write(File.join(dist_dir, "spwgl-rt.js"), runtime_js)
+      end
+
+      private
+
+      def html(title)
+        <<~HTML
+          <!doctype html>
+          <html lang="en">
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1">
+              <title>#{escape_html(title)}</title>
+              <style>
+                html, body { margin: 0; width: 100%; height: 100%; background: #111; color: #fff; font-family: system-ui, sans-serif; }
+                #spwgl-canvas { display: block; width: 100vw; height: 100vh; }
+                #webgpu-required { position: fixed; inset: 0; display: grid; place-items: center; background: #101014; color: white; font-size: 18px; }
+                #webgpu-required[hidden] { display: none; }
+              </style>
+            </head>
+            <body>
+              <canvas id="spwgl-canvas"></canvas>
+              <div id="webgpu-required" hidden>WebGPU is required</div>
+              <script type="module" src="./spwgl-rt.js"></script>
+            </body>
+          </html>
+        HTML
+      end
+
+      def runtime_js
+        <<~JS
+          import * as appModule from "./app.js";
+
+          const canvas = document.getElementById("spwgl-canvas");
+          const overlay = document.getElementById("webgpu-required");
+
+          const colors = {
+            red: [1, 0, 0, 1],
+            green: [0, 1, 0, 1],
+            blue: [0, 0.2, 1, 1],
+            white: [1, 1, 1, 1],
+            black: [0, 0, 0, 1]
+          };
+
+          const hexToRgba = (hex) => {
+            const value = hex.replace("#", "");
+            const r = parseInt(value.slice(0, 2), 16) / 255;
+            const g = parseInt(value.slice(2, 4), 16) / 255;
+            const b = parseInt(value.slice(4, 6), 16) / 255;
+            const a = value.length >= 8 ? parseInt(value.slice(6, 8), 16) / 255 : 1;
+            return [r, g, b, a];
+          };
+
+          const installHotReload = () => {
+            let baseline = null;
+            const poll = async () => {
+              try {
+                const response = await fetch("./__spwgl_mtime", { cache: "no-store" });
+                if (!response.ok) return;
+                const payload = await response.json();
+                if (!payload.watch) return;
+                if (baseline === null) {
+                  baseline = payload.mtime;
+                  return;
+                }
+                if (payload.mtime > baseline) window.location.reload();
+              } catch (_error) {
+                // Static hosting does not expose the dev endpoint.
+              }
+            };
+            setInterval(poll, 1000);
+            poll();
+          };
+
+          class Runtime {
+            constructor(canvas, device, context, format) {
+              this.canvas = canvas;
+              this.device = device;
+              this.context = context;
+              this.format = format;
+              this.width = 800;
+              this.height = 600;
+              this.clearColor = [0, 0, 0, 1];
+              this.rects = [];
+              this.cube = null;
+              this.angle = 0;
+              this.keys = new Set();
+              this.pong = null;
+              this.sprites = [];
+              this.particles = [];
+              this.voxels = [];
+              this.images = new Map();
+              this.audioContext = null;
+              this.pipeline = this.createRectPipeline();
+              this.cubePipeline = this.createCubePipeline();
+              this.cubeBuffer = this.createCubeBuffer();
+              this.cubeUniformBuffer = this.device.createBuffer({
+                size: 16,
+                usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+              });
+              this.cubeBindGroup = this.device.createBindGroup({
+                layout: this.cubePipeline.getBindGroupLayout(0),
+                entries: [{ binding: 0, resource: { buffer: this.cubeUniformBuffer } }]
+              });
+              window.addEventListener("keydown", (event) => this.keys.add(event.code));
+              window.addEventListener("keyup", (event) => this.keys.delete(event.code));
+            }
+
+            configure(config) {
+              document.title = config.title || "spwgl";
+              this.width = config.width || 800;
+              this.height = config.height || 600;
+              this.canvas.width = this.width;
+              this.canvas.height = this.height;
+            }
+
+            beginFrame(color) {
+              this.clearColor = Array.isArray(color) ? color : hexToRgba(color);
+              this.rects = [];
+            }
+
+            drawRect(x, y, w, h, colorName) {
+              this.rects.push({ x, y, w, h, color: colors[colorName] || colors.red });
+            }
+
+            drawCircle(x, y, radius, colorName) {
+              const segments = 20;
+              for (let i = 0; i < segments; i += 1) {
+                const a0 = (Math.PI * 2 * i) / segments;
+                const a1 = (Math.PI * 2 * (i + 1)) / segments;
+                const cx = x + Math.cos((a0 + a1) / 2) * radius * 0.5;
+                const cy = y + Math.sin((a0 + a1) / 2) * radius * 0.5;
+                const w = Math.max(2, Math.abs(Math.cos(a0) - Math.cos(a1)) * radius + radius * 0.12);
+                const h = Math.max(2, Math.abs(Math.sin(a0) - Math.sin(a1)) * radius + radius * 0.12);
+                this.drawRect(cx - w / 2, cy - h / 2, w, h, colorName);
+              }
+            }
+
+            drawLine(x1, y1, x2, y2, width, colorName) {
+              const minX = Math.min(x1, x2) - width / 2;
+              const minY = Math.min(y1, y2) - width / 2;
+              const w = Math.max(width, Math.abs(x2 - x1) + width);
+              const h = Math.max(width, Math.abs(y2 - y1) + width);
+              this.drawRect(minX, minY, w, h, colorName);
+            }
+
+            async loadImage(id, url) {
+              const image = new Image();
+              image.decoding = "async";
+              image.src = url;
+              await image.decode();
+              this.images.set(id, image);
+              return id;
+            }
+
+            drawImageRect(id, x, y, w, h) {
+              const image = this.images.get(id);
+              if (!image) return;
+              const offscreen = document.createElement("canvas");
+              offscreen.width = Math.max(1, Math.round(w));
+              offscreen.height = Math.max(1, Math.round(h));
+              const context = offscreen.getContext("2d");
+              if (!context) return;
+              context.drawImage(image, 0, 0, offscreen.width, offscreen.height);
+              const pixels = context.getImageData(0, 0, offscreen.width, offscreen.height).data;
+              const step = Math.max(1, Math.floor(Math.min(w, h) / 16));
+              for (let py = 0; py < offscreen.height; py += step) {
+                for (let px = 0; px < offscreen.width; px += step) {
+                  const offset = (py * offscreen.width + px) * 4;
+                  const color = [pixels[offset] / 255, pixels[offset + 1] / 255, pixels[offset + 2] / 255, pixels[offset + 3] / 255];
+                  this.rects.push({ x: x + px, y: y + py, w: step, h: step, color });
+                }
+              }
+            }
+
+            beep(frequency = 440, duration = 0.05) {
+              this.audioContext ||= new AudioContext();
+              const osc = this.audioContext.createOscillator();
+              const gain = this.audioContext.createGain();
+              osc.frequency.value = frequency;
+              gain.gain.value = 0.05;
+              osc.connect(gain);
+              gain.connect(this.audioContext.destination);
+              osc.start();
+              osc.stop(this.audioContext.currentTime + duration);
+            }
+
+            drawCube(dt, phong) {
+              this.angle += dt;
+              this.cube = { phong };
+            }
+
+            setupPong() {
+              this.pong = {
+                paddleY: this.height / 2 - 45,
+                ballX: this.width / 2,
+                ballY: this.height / 2,
+                vx: 210,
+                vy: 160
+              };
+              this.loadImage(
+                "ball",
+                "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Crect width='16' height='16' fill='%23ff3b30'/%3E%3Ccircle cx='8' cy='8' r='5' fill='white'/%3E%3C/svg%3E"
+              ).catch((error) => console.warn(error));
+            }
+
+            drawPong(dt) {
+              if (!this.pong) this.setupPong();
+              const p = this.pong;
+              if (this.keys.has("ArrowUp")) p.paddleY -= 320 * dt;
+              if (this.keys.has("ArrowDown")) p.paddleY += 320 * dt;
+              p.paddleY = Math.max(10, Math.min(this.height - 100, p.paddleY));
+              p.ballX += p.vx * dt;
+              p.ballY += p.vy * dt;
+              if (p.ballY < 10 || p.ballY > this.height - 20) p.vy *= -1;
+              if (p.ballX < 36 && p.ballY > p.paddleY && p.ballY < p.paddleY + 90) {
+                p.vx = Math.abs(p.vx);
+                this.beep(660, 0.035);
+              }
+              if (p.ballX > this.width - 20) {
+                p.vx = -Math.abs(p.vx);
+                this.beep(330, 0.035);
+              }
+              if (p.ballX < -40) {
+                p.ballX = this.width / 2;
+                p.ballY = this.height / 2;
+                p.vx = Math.abs(p.vx);
+              }
+              this.drawRect(20, p.paddleY, 14, 90, "white");
+              this.drawRect(this.width - 34, p.ballY - 45, 14, 90, "blue");
+              if (this.images.has("ball")) {
+                this.drawImageRect("ball", p.ballX - 8, p.ballY - 8, 16, 16);
+              } else {
+                this.drawRect(p.ballX - 8, p.ballY - 8, 16, 16, "red");
+              }
+            }
+
+            setupSprites(count) {
+              this.sprites = Array.from({ length: count }, (_, i) => ({
+                x: (i * 37) % this.width,
+                y: (i * 53) % this.height,
+                s: 3 + (i % 5),
+                c: i % 3 === 0 ? "red" : (i % 3 === 1 ? "green" : "blue")
+              }));
+            }
+
+            drawSprites(dt) {
+              if (this.sprites.length === 0) this.setupSprites(5000);
+              for (let i = 0; i < this.sprites.length; i += 1) {
+                const sprite = this.sprites[i];
+                sprite.x = (sprite.x + dt * (20 + (i % 40))) % this.width;
+                this.drawRect(sprite.x, sprite.y, sprite.s, sprite.s, sprite.c);
+              }
+            }
+
+            setupParticles(count) {
+              this.particles = Array.from({ length: count }, (_, i) => ({
+                x: this.width / 2,
+                y: this.height / 2,
+                vx: Math.cos(i * 12.9898) * (30 + (i % 80)),
+                vy: Math.sin(i * 78.233) * (30 + (i % 100)),
+                life: (i % 120) / 120,
+                c: i % 3 === 0 ? "red" : (i % 3 === 1 ? "green" : "blue")
+              }));
+            }
+
+            drawParticles(dt) {
+              if (this.particles.length === 0) this.setupParticles(1200);
+              for (const p of this.particles) {
+                p.life += dt * 0.45;
+                if (p.life >= 1) {
+                  p.life = 0;
+                  p.x = this.width / 2;
+                  p.y = this.height / 2;
+                }
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                const size = 2 + (1 - p.life) * 5;
+                this.drawRect(p.x, p.y, size, size, p.c);
+              }
+            }
+
+            drawPost(dt) {
+              this.angle += dt;
+              for (let i = 0; i < 64; i += 1) {
+                const t = i / 64;
+                const x = t * this.width;
+                const y = this.height * 0.5 + Math.sin(t * 18 + this.angle * 2.2) * 120;
+                this.drawRect(x, y, this.width / 64 + 2, 90, i % 2 === 0 ? "blue" : "green");
+              }
+              this.drawRect(this.width * 0.18, this.height * 0.2, this.width * 0.64, this.height * 0.12, "white");
+            }
+
+            setupVoxels() {
+              this.voxels = [];
+              for (let z = 0; z < 8; z += 1) {
+                for (let x = 0; x < 14; x += 1) {
+                  const h = 1 + ((x * 7 + z * 11) % 4);
+                  for (let y = 0; y < h; y += 1) this.voxels.push({ x, y, z });
+                }
+              }
+            }
+
+            drawVoxels(dt) {
+              if (this.voxels.length === 0) this.setupVoxels();
+              this.angle += dt * 0.2;
+              const scale = 18;
+              for (const v of this.voxels) {
+                const sx = this.width / 2 + (v.x - v.z) * scale;
+                const sy = this.height * 0.68 + (v.x + v.z) * scale * 0.42 - v.y * scale;
+                this.drawRect(sx, sy, scale, scale, v.y > 1 ? "green" : "white");
+              }
+            }
+
+            endFrame() {
+              window.__spwglFrameCount = (window.__spwglFrameCount || 0) + 1;
+              window.__spwglLastDrawCount = this.rects.length + (this.cube ? 1 : 0);
+              const encoder = this.device.createCommandEncoder();
+              const pass = encoder.beginRenderPass({
+                colorAttachments: [{
+                  view: this.context.getCurrentTexture().createView(),
+                  clearValue: {
+                    r: this.clearColor[0],
+                    g: this.clearColor[1],
+                    b: this.clearColor[2],
+                    a: this.clearColor[3]
+                  },
+                  loadOp: "clear",
+                  storeOp: "store"
+                }]
+              });
+
+              const vertices = this.rectVertices();
+              if (vertices.length > 0) {
+                const buffer = this.device.createBuffer({
+                  size: vertices.byteLength,
+                  usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+                });
+                this.device.queue.writeBuffer(buffer, 0, vertices);
+                pass.setPipeline(this.pipeline);
+                pass.setVertexBuffer(0, buffer);
+                pass.draw(vertices.length / 6);
+              }
+
+              if (this.cube) {
+                this.device.queue.writeBuffer(
+                  this.cubeUniformBuffer,
+                  0,
+                  new Float32Array([this.angle, this.width / this.height, this.cube.phong ? 1 : 0, 0])
+                );
+                pass.setPipeline(this.cubePipeline);
+                pass.setBindGroup(0, this.cubeBindGroup);
+                pass.setVertexBuffer(0, this.cubeBuffer);
+                pass.draw(36);
+              }
+
+              pass.end();
+              this.device.queue.submit([encoder.finish()]);
+              this.cube = null;
+            }
+
+            createRectPipeline() {
+              const shader = this.device.createShaderModule({
+                code: `
+                  struct VertexOut {
+                    @builtin(position) position: vec4<f32>,
+                    @location(0) color: vec4<f32>,
+                  };
+
+                  @vertex
+                  fn vs_main(@location(0) position: vec2<f32>, @location(1) color: vec4<f32>) -> VertexOut {
+                    var out: VertexOut;
+                    out.position = vec4<f32>(position, 0.0, 1.0);
+                    out.color = color;
+                    return out;
+                  }
+
+                  @fragment
+                  fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+                    return in.color;
+                  }
+                `
+              });
+
+              return this.device.createRenderPipeline({
+                layout: "auto",
+                vertex: {
+                  module: shader,
+                  entryPoint: "vs_main",
+                  buffers: [{
+                    arrayStride: 24,
+                    attributes: [
+                      { shaderLocation: 0, offset: 0, format: "float32x2" },
+                      { shaderLocation: 1, offset: 8, format: "float32x4" }
+                    ]
+                  }]
+                },
+                fragment: {
+                  module: shader,
+                  entryPoint: "fs_main",
+                  targets: [{ format: this.format }]
+                },
+                primitive: { topology: "triangle-list" }
+              });
+            }
+
+            createCubePipeline() {
+              const shader = this.device.createShaderModule({
+                code: `
+                  struct Params {
+                    angle: f32,
+                    aspect: f32,
+                    phong: f32,
+                    pad: f32,
+                  };
+
+                  struct VertexOut {
+                    @builtin(position) position: vec4<f32>,
+                    @location(0) normal: vec3<f32>,
+                    @location(1) color: vec4<f32>,
+                  };
+
+                  @group(0) @binding(0) var<uniform> params: Params;
+
+                  fn rotate_y(v: vec3<f32>, a: f32) -> vec3<f32> {
+                    let c = cos(a);
+                    let s = sin(a);
+                    return vec3<f32>(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+                  }
+
+                  fn rotate_x(v: vec3<f32>, a: f32) -> vec3<f32> {
+                    let c = cos(a);
+                    let s = sin(a);
+                    return vec3<f32>(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
+                  }
+
+                  @vertex
+                  fn vs_main(
+                    @location(0) position: vec3<f32>,
+                    @location(1) normal: vec3<f32>,
+                    @location(2) color: vec4<f32>
+                  ) -> VertexOut {
+                    let rotated = rotate_x(rotate_y(position, params.angle), params.angle * 0.7);
+                    let world = rotated + vec3<f32>(0.0, 0.0, 4.0);
+                    let f = 1.35;
+                    var out: VertexOut;
+                    out.position = vec4<f32>((world.x * f / params.aspect) / world.z, (world.y * f) / world.z, world.z / 10.0, 1.0);
+                    out.normal = normalize(rotate_x(rotate_y(normal, params.angle), params.angle * 0.7));
+                    out.color = color;
+                    return out;
+                  }
+
+                  @fragment
+                  fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+                    if (params.phong < 0.5) {
+                      return in.color;
+                    }
+                    let light = normalize(vec3<f32>(-0.45, 0.7, 0.55));
+                    let diffuse = max(dot(normalize(in.normal), light), 0.0);
+                    return vec4<f32>(in.color.rgb * (0.25 + diffuse * 0.75), 1.0);
+                  }
+                `
+              });
+
+              return this.device.createRenderPipeline({
+                layout: "auto",
+                vertex: {
+                  module: shader,
+                  entryPoint: "vs_main",
+                  buffers: [{
+                    arrayStride: 40,
+                    attributes: [
+                      { shaderLocation: 0, offset: 0, format: "float32x3" },
+                      { shaderLocation: 1, offset: 12, format: "float32x3" },
+                      { shaderLocation: 2, offset: 24, format: "float32x4" }
+                    ]
+                  }]
+                },
+                fragment: {
+                  module: shader,
+                  entryPoint: "fs_main",
+                  targets: [{ format: this.format }]
+                },
+                primitive: { topology: "triangle-list", cullMode: "back" }
+              });
+            }
+
+            createCubeBuffer() {
+              const c = {
+                r: [0.95, 0.15, 0.12, 1],
+                g: [0.1, 0.7, 0.35, 1],
+                b: [0.1, 0.3, 0.95, 1],
+                y: [0.95, 0.75, 0.15, 1],
+                m: [0.75, 0.25, 0.95, 1],
+                w: [0.92, 0.92, 0.9, 1]
+              };
+              const faces = [
+                [[-1,-1, 1], [ 1,-1, 1], [ 1, 1, 1], [-1, 1, 1], [0,0,1], c.r],
+                [[ 1,-1,-1], [-1,-1,-1], [-1, 1,-1], [ 1, 1,-1], [0,0,-1], c.g],
+                [[-1, 1, 1], [ 1, 1, 1], [ 1, 1,-1], [-1, 1,-1], [0,1,0], c.b],
+                [[-1,-1,-1], [ 1,-1,-1], [ 1,-1, 1], [-1,-1, 1], [0,-1,0], c.y],
+                [[ 1,-1, 1], [ 1,-1,-1], [ 1, 1,-1], [ 1, 1, 1], [1,0,0], c.m],
+                [[-1,-1,-1], [-1,-1, 1], [-1, 1, 1], [-1, 1,-1], [-1,0,0], c.w]
+              ];
+              const data = [];
+              for (const face of faces) {
+                const [a, b, c0, d, n, color] = face;
+                for (const p of [a, b, c0, a, c0, d]) data.push(...p, ...n, ...color);
+              }
+              const vertices = new Float32Array(data);
+              const buffer = this.device.createBuffer({
+                size: vertices.byteLength,
+                usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+              });
+              this.device.queue.writeBuffer(buffer, 0, vertices);
+              return buffer;
+            }
+
+            rectVertices() {
+              const data = [];
+              for (const rect of this.rects) {
+                const x0 = (rect.x / this.width) * 2 - 1;
+                const x1 = ((rect.x + rect.w) / this.width) * 2 - 1;
+                const y0 = 1 - (rect.y / this.height) * 2;
+                const y1 = 1 - ((rect.y + rect.h) / this.height) * 2;
+                const c = rect.color;
+                data.push(
+                  x0, y0, c[0], c[1], c[2], c[3],
+                  x1, y0, c[0], c[1], c[2], c[3],
+                  x1, y1, c[0], c[1], c[2], c[3],
+                  x0, y0, c[0], c[1], c[2], c[3],
+                  x1, y1, c[0], c[1], c[2], c[3],
+                  x0, y1, c[0], c[1], c[2], c[3]
+                );
+              }
+              return new Float32Array(data);
+            }
+          }
+
+          const main = async () => {
+            installHotReload();
+            if (!navigator.gpu) {
+              overlay.hidden = false;
+              return;
+            }
+
+            const adapter = await navigator.gpu.requestAdapter();
+            if (!adapter) throw new Error("WebGPU adapter is unavailable");
+            const device = await adapter.requestDevice();
+            const context = canvas.getContext("webgpu");
+            if (!context) throw new Error("WebGPU canvas context is unavailable");
+            const format = navigator.gpu.getPreferredCanvasFormat();
+            context.configure({ device, format, alphaMode: "premultiplied" });
+
+            const runtime = new Runtime(canvas, device, context, format);
+            if (typeof appModule.setupApp === "function") {
+              appModule.setupApp(runtime);
+            } else if (typeof appModule.default === "function") {
+              globalThis.__spwglRuntime = runtime;
+              const wasmApp = await appModule.default();
+              if (typeof wasmApp._spwgl_setup === "function" && typeof wasmApp._spwgl_frame === "function") {
+                wasmApp._spwgl_setup();
+                let previous = performance.now();
+                const tick = (now) => {
+                  const dt = (now - previous) / 1000;
+                  previous = now;
+                  wasmApp._spwgl_frame(dt);
+                  requestAnimationFrame(tick);
+                };
+                requestAnimationFrame(tick);
+                return;
+              }
+              return;
+            } else {
+              throw new Error("app.js does not expose a spwgl entrypoint");
+            }
+            let previous = performance.now();
+            const tick = (now) => {
+              const dt = (now - previous) / 1000;
+              previous = now;
+              appModule.frame(runtime, dt);
+              requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          };
+
+          main().catch((error) => {
+            console.error(error);
+            overlay.hidden = false;
+            overlay.textContent = error.message || String(error);
+          });
+        JS
+      end
+
+      def escape_html(text)
+        text.to_s.gsub("&", "&amp;").gsub("<", "&lt;").gsub(">", "&gt;")
+      end
+    end
+  end
+end
