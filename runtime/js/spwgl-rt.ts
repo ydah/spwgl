@@ -9,20 +9,27 @@ const colors: Record<string, Rgba> = {
   white: [1, 1, 1, 1],
   black: [0, 0, 0, 1]
 };
+const MAX_DT = 0.05;
 
 class CanvasRuntime implements SpwglRuntime {
   private readonly context: CanvasRenderingContext2D;
+  private width = 800;
+  private height = 600;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("2D canvas context is unavailable");
     this.context = context;
+    window.addEventListener("resize", () => this.resizeCanvas());
   }
 
   configure(config: SpwglAppConfig): void {
     document.title = config.title ?? "spwgl";
-    this.canvas.width = config.width ?? 800;
-    this.canvas.height = config.height ?? 600;
+    this.width = config.width ?? 800;
+    this.height = config.height ?? 600;
+    this.canvas.style.width = `${this.width}px`;
+    this.canvas.style.height = `${this.height}px`;
+    this.resizeCanvas();
   }
 
   beginFrame(color: string | Rgba): void {
@@ -53,6 +60,13 @@ class CanvasRuntime implements SpwglRuntime {
   }
 
   endFrame(): void {}
+
+  private resizeCanvas(): void {
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    this.canvas.width = Math.max(1, Math.round(this.width * dpr));
+    this.canvas.height = Math.max(1, Math.round(this.height * dpr));
+    this.context.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
 
   private hexToRgba(hex: string): Rgba {
     const value = hex.replace("#", "");
@@ -100,7 +114,7 @@ const main = async (): Promise<void> => {
   setupApp(runtime);
   let previous = performance.now();
   const tick = (now: number): void => {
-    const dt = (now - previous) / 1000;
+    const dt = Math.min((now - previous) / 1000, MAX_DT);
     previous = now;
     frame(runtime, dt);
     requestAnimationFrame(tick);

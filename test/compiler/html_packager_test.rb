@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT
+
+require "tmpdir"
+require_relative "../test_helper"
+require "bundler/html_packager"
+
+class HTMLPackagerTest < Minitest::Test
+  def test_embedded_runtime_reuses_rect_buffer_and_clamps_dt
+    Dir.mktmpdir do |dir|
+      Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
+      runtime = File.read(File.join(dir, "spwgl-rt.js"))
+
+      assert_includes runtime, "const MAX_DT = 0.05;"
+      assert_includes runtime, "Math.min((now - previous) / 1000, MAX_DT)"
+      assert_includes runtime, "ensureRectBuffer(vertices.byteLength)"
+      assert_includes runtime, "this.rectBufferCapacity"
+    end
+  end
+
+  def test_embedded_runtime_has_separate_error_overlays_and_resize
+    Dir.mktmpdir do |dir|
+      Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
+      html = File.read(File.join(dir, "index.html"))
+      runtime = File.read(File.join(dir, "spwgl-rt.js"))
+
+      assert_includes html, 'id="webgpu-required"'
+      assert_includes html, 'id="runtime-error"'
+      assert_includes runtime, "device.lost.then"
+      assert_includes runtime, "resizeCanvas()"
+      assert_includes runtime, "devicePixelRatio"
+    end
+  end
+end

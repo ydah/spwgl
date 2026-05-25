@@ -28,13 +28,14 @@ module Spwgl
               <style>
                 html, body { margin: 0; width: 100%; height: 100%; background: #111; color: #fff; font-family: system-ui, sans-serif; }
                 #spwgl-canvas { display: block; width: 100vw; height: 100vh; }
-                #webgpu-required { position: fixed; inset: 0; display: grid; place-items: center; background: #101014; color: white; font-size: 18px; }
-                #webgpu-required[hidden] { display: none; }
+                .spwgl-overlay { position: fixed; inset: 0; display: grid; place-items: center; background: #101014; color: white; font-size: 18px; }
+                .spwgl-overlay[hidden] { display: none; }
               </style>
             </head>
             <body>
               <canvas id="spwgl-canvas"></canvas>
-              <div id="webgpu-required" hidden>WebGPU is required</div>
+              <div id="webgpu-required" class="spwgl-overlay" hidden>WebGPU is required</div>
+              <div id="runtime-error" class="spwgl-overlay" hidden>Runtime error</div>
               <script type="module" src="./spwgl-rt.js"></script>
             </body>
           </html>
@@ -46,7 +47,9 @@ module Spwgl
           import * as appModule from "./app.js";
 
           const canvas = document.getElementById("spwgl-canvas");
-          const overlay = document.getElementById("webgpu-required");
+          const webgpuOverlay = document.getElementById("webgpu-required");
+          const runtimeOverlay = document.getElementById("runtime-error");
+          const MAX_DT = 0.05;
 
           const colors = {
             red: [1, 0, 0, 1],
@@ -86,6 +89,12 @@ module Spwgl
             poll();
           };
 
+          const showOverlay = (overlay, message) => {
+            if (!overlay) return;
+            overlay.hidden = false;
+            overlay.textContent = message;
+          };
+
           class Runtime {
             constructor(canvas, device, context, format) {
               this.canvas = canvas;
@@ -96,6 +105,8 @@ module Spwgl
               this.height = 600;
               this.clearColor = [0, 0, 0, 1];
               this.rects = [];
+              this.rectBuffer = null;
+              this.rectBufferCapacity = 0;
               this.cube = null;
               this.angle = 0;
               this.keys = new Set();
@@ -116,6 +127,13 @@ module Spwgl
                 layout: this.cubePipeline.getBindGroupLayout(0),
                 entries: [{ binding: 0, resource: { buffer: this.cubeUniformBuffer } }]
               });
+              this.device.lost.then((info) => {
+                showOverlay(runtimeOverlay, `WebGPU device lost: ${info.message || info.reason}`);
+              });
+              this.device.addEventListener("uncapturederror", (event) => {
+                showOverlay(runtimeOverlay, event.error?.message || "WebGPU runtime error");
+              });
+              window.addEventListener("resize", () => this.resizeCanvas());
               window.addEventListener("keydown", (event) => this.keys.add(event.code));
               window.addEventListener("keyup", (event) => this.keys.delete(event.code));
             }
@@ -124,8 +142,20 @@ module Spwgl
               document.title = config.title || "spwgl";
               this.width = config.width || 800;
               this.height = config.height || 600;
-              this.canvas.width = this.width;
-              this.canvas.height = this.height;
+              this.canvas.style.width = `${this.width}px`;
+              this.canvas.style.height = `${this.height}px`;
+              this.resizeCanvas();
+            }
+
+            resizeCanvas() {
+              const dpr = Math.max(1, window.devicePixelRatio || 1);
+              const pixelWidth = Math.max(1, Math.round(this.width * dpr));
+              const pixelHeight = Math.max(1, Math.round(this.height * dpr));
+              if (this.canvas.width === pixelWidth && this.canvas.height === pixelHeight) return;
+
+              this.canvas.width = pixelWidth;
+              this.canvas.height = pixelHeight;
+              this.context.configure({ device: this.device, format: this.format, alphaMode: "premultiplied" });
             }
 
             beginFrame(color) {
@@ -346,10 +376,7 @@ module Spwgl
 
               const vertices = this.rectVertices();
               if (vertices.length > 0) {
-                const buffer = this.device.createBuffer({
-                  size: vertices.byteLength,
-                  usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
-                });
+                const buffer = this.ensureRectBuffer(vertices.byteLength);
                 this.device.queue.writeBuffer(buffer, 0, vertices);
                 pass.setPipeline(this.pipeline);
                 pass.setVertexBuffer(0, buffer);
@@ -530,6 +557,17 @@ module Spwgl
               return buffer;
             }
 
+            ensureRectBuffer(byteLength) {
+              if (this.rectBuffer && this.rectBufferCapacity >= byteLength) return this.rectBuffer;
+
+              this.rectBufferCapacity = Math.max(byteLength, this.rectBufferCapacity * 2, 4096);
+              this.rectBuffer = this.device.createBuffer({
+                size: this.rectBufferCapacity,
+                usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+              });
+              return this.rectBuffer;
+            }
+
             rectVertices() {
               const data = [];
               for (const rect of this.rects) {
@@ -554,7 +592,7 @@ module Spwgl
           const main = async () => {
             installHotReload();
             if (!navigator.gpu) {
-              overlay.hidden = false;
+              showOverlay(webgpuOverlay, "WebGPU is required");
               return;
             }
 
@@ -576,7 +614,7 @@ module Spwgl
                 wasmApp._spwgl_setup();
                 let previous = performance.now();
                 const tick = (now) => {
-                  const dt = (now - previous) / 1000;
+                  const dt = Math.min((now - previous) / 1000, MAX_DT);
                   previous = now;
                   wasmApp._spwgl_frame(dt);
                   requestAnimationFrame(tick);
@@ -590,7 +628,7 @@ module Spwgl
             }
             let previous = performance.now();
             const tick = (now) => {
-              const dt = (now - previous) / 1000;
+              const dt = Math.min((now - previous) / 1000, MAX_DT);
               previous = now;
               appModule.frame(runtime, dt);
               requestAnimationFrame(tick);
@@ -600,8 +638,7 @@ module Spwgl
 
           main().catch((error) => {
             console.error(error);
-            overlay.hidden = false;
-            overlay.textContent = error.message || String(error);
+            showOverlay(runtimeOverlay, error.message || String(error));
           });
         JS
       end
