@@ -13,6 +13,8 @@ require_relative "codegen/shader_manifest"
 require_relative "bundler/html_packager"
 
 module Spwgl
+  ShaderValidation = Struct.new(:errors, :type_results, keyword_init: true)
+
   class CLI
     def initialize(argv, stdout: $stdout, stderr: $stderr)
       @argv = argv
@@ -50,11 +52,11 @@ module Spwgl
       extractions = programs.map { |parsed| Frontend::ShaderExtractor.extract(parsed) }
       shaders = extractions.flat_map(&:shaders)
 
-      failures = validate_shaders(shaders)
-      return 1 unless failures.empty?
+      validation = validate_shaders(shaders)
+      return 1 unless validation.errors.empty?
 
       FileUtils.mkdir_p(dist_dir)
-      File.write(File.join(dist_dir, "shaders.wgsl"), Codegen::WGSLBackend.generate(shaders))
+      File.write(File.join(dist_dir, "shaders.wgsl"), Codegen::WGSLBackend.generate(shaders, type_results: validation.type_results))
       shader_manifest_path = write_shader_manifest(dist_dir, shaders)
       artifact = Codegen::WasmBackend.new(root: @root).build(input, dist_dir)
       Bundler::HTMLPackager.new(root: @root).package(dist_dir: dist_dir, title: title_from(programs))
@@ -87,14 +89,16 @@ module Spwgl
 
     def validate_shaders(shaders)
       errors = []
+      type_results = {}
       shaders.each do |shader|
         errors.concat(Analyzer::SSLValidator.validate(shader))
         type_result = Analyzer::TypeInference.infer_shader(shader)
+        type_results[shader] = type_result
         errors.concat(type_result.errors)
       end
       errors.concat(Analyzer::ShaderLinker.validate(shaders)) if errors.empty?
       errors.each { |error| @stderr.puts error.to_s }
-      errors
+      ShaderValidation.new(errors: errors, type_results: type_results)
     end
 
     def serve(args)

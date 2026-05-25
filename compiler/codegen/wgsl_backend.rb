@@ -9,11 +9,12 @@ module Spwgl
     class WGSLBackend
       class UnsupportedExpressionError < StandardError; end
 
-      def self.generate(shaders)
-        new.generate(shaders)
+      def self.generate(shaders, type_results: nil)
+        new.generate(shaders, type_results: type_results)
       end
 
-      def generate(shaders)
+      def generate(shaders, type_results: nil)
+        @type_results = type_results || {}
         shaders.map { |shader| generate_shader(shader) }.join("\n\n")
       end
 
@@ -21,7 +22,7 @@ module Spwgl
 
       def generate_shader(shader)
         @shader = shader
-        @type_result = Analyzer::TypeInference.infer_shader(shader)
+        @type_result = @type_results.fetch(shader) { Analyzer::TypeInference.infer_shader(shader) }
         raise UnsupportedExpressionError, @type_result.errors.map(&:to_s).join("\n") unless @type_result.errors.empty?
 
         @method_types = @type_result.respond_to?(:method_types) ? @type_result.method_types : {}
