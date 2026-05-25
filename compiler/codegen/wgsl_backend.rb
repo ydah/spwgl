@@ -116,23 +116,26 @@ module Spwgl
       end
 
       def generate_statement(node)
-        case node
-        when Prism::LocalVariableWriteNode
-          name = node.name.to_sym
-          expr = generate_expression(node.value)
-          if output_names.include?(name)
-            [output_statement(name, expr)]
-          elsif name == :gl_position
-            ["  out.position = #{expr};"]
-          else
-            [local_write_statement(name, expr)]
-          end
-        when Prism::IfNode
-          generate_if(node)
-        when Prism::ReturnNode
-          ["  return #{generate_return_expression(node)};"]
+        with_source_comment(node, generate_statement_lines(node))
+      end
+
+      def generate_statement_lines(node)
+        return generate_local_write(node) if node.is_a?(Prism::LocalVariableWriteNode)
+        return generate_if(node) if node.is_a?(Prism::IfNode)
+        return ["  return #{generate_return_expression(node)};"] if node.is_a?(Prism::ReturnNode)
+
+        ["  #{generate_expression(node)};"]
+      end
+
+      def generate_local_write(node)
+        name = node.name.to_sym
+        expr = generate_expression(node.value)
+        if output_names.include?(name)
+          [output_statement(name, expr)]
+        elsif name == :gl_position
+          ["  out.position = #{expr};"]
         else
-          ["  #{generate_expression(node)};"]
+          [local_write_statement(name, expr)]
         end
       end
 
@@ -310,6 +313,12 @@ module Spwgl
         return "" if args.empty?
 
         generate_expression(args.first)
+      end
+
+      def with_source_comment(node, lines)
+        return lines unless node&.respond_to?(:location)
+
+        ["  // source: #{File.basename(@shader.source_path)}:#{node.location.start_line}", *lines]
       end
 
       def scoped_name(name)

@@ -21,6 +21,7 @@ class WGSLBackendTest < Minitest::Test
 
     assert_includes wgsl, "@fragment"
     assert_includes wgsl, "fn hello_fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32>"
+    assert_includes wgsl, "// source: shader.rb:6"
     assert_includes wgsl, "return vec4<f32>(1.0, 0.0, 0.0, 1.0);"
   end
 
