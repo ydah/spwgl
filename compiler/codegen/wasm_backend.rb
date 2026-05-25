@@ -34,7 +34,7 @@ module Spwgl
       private
 
       def remove_stale_artifacts(dist_dir)
-        FileUtils.rm_f(File.join(dist_dir, "app.wasm"))
+        FileUtils.rm_f(%w[app.c app.js app.wasm].map { |name| File.join(dist_dir, name) })
       end
 
       def real_toolchain_available?

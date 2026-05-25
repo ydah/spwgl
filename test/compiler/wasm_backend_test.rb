@@ -39,10 +39,14 @@ class WasmBackendTest < Minitest::Test
       dist = File.join(dir, "dist")
       FileUtils.mkdir_p(dist)
       File.write(input, 'puts "hi"')
+      File.write(File.join(dist, "app.c"), "stale")
+      File.write(File.join(dist, "app.js"), "stale")
       File.write(File.join(dist, "app.wasm"), "stale")
 
       NoToolchainBackend.new(root: dir).build(input, dist)
 
+      refute_equal "stale", File.read(File.join(dist, "app.js"))
+      refute_path_exists File.join(dist, "app.c")
       refute_path_exists File.join(dist, "app.wasm")
     end
   end
