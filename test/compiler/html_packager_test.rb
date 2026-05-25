@@ -24,6 +24,7 @@ class HTMLPackagerTest < Minitest::Test
 
       assert_includes runtime, "this.lines = []"
       assert_includes runtime, "this.circles = []"
+      assert_includes runtime, "colorValue(color)"
       assert_includes runtime, "pushLineVertices"
       assert_includes runtime, "pushCircleVertices"
       assert_includes runtime, "shapeVertices()"

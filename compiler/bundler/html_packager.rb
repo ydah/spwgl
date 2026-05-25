@@ -180,16 +180,21 @@ module Spwgl
               this.circles = [];
             }
 
-            drawRect(x, y, w, h, colorName) {
-              this.rects.push({ x, y, w, h, color: colors[colorName] || colors.red });
+            colorValue(color) {
+              if (Array.isArray(color)) return color;
+              return colors[color] || (typeof color === "string" && color.startsWith("#") ? hexToRgba(color) : colors.red);
             }
 
-            drawCircle(x, y, radius, colorName) {
-              this.circles.push({ x, y, radius, color: colors[colorName] || colors.red });
+            drawRect(x, y, w, h, color) {
+              this.rects.push({ x, y, w, h, color: this.colorValue(color) });
             }
 
-            drawLine(x1, y1, x2, y2, width, colorName) {
-              this.lines.push({ x1, y1, x2, y2, width, color: colors[colorName] || colors.red });
+            drawCircle(x, y, radius, color) {
+              this.circles.push({ x, y, radius, color: this.colorValue(color) });
+            }
+
+            drawLine(x1, y1, x2, y2, width, color) {
+              this.lines.push({ x1, y1, x2, y2, width, color: this.colorValue(color) });
             }
 
             async loadImage(id, url) {

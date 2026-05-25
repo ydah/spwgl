@@ -169,13 +169,13 @@ module Spwgl
       def graphics_c(metadata)
         setup_kind = kind_id(metadata.kind)
         draw_rects = metadata.rects.map do |rect|
-          "  spwgl_draw_rect(#{rect.x}, #{rect.y}, #{rect.w}, #{rect.h}, #{color_id(rect.color)});"
+          "  spwgl_draw_rect(#{rect.x}, #{rect.y}, #{rect.w}, #{rect.h}, #{color_args(rect.color)});"
         end.join("\n")
         draw_circles = metadata.circles.map do |circle|
-          "  spwgl_draw_circle(#{circle.x}, #{circle.y}, #{circle.radius}, #{color_id(circle.color)});"
+          "  spwgl_draw_circle(#{circle.x}, #{circle.y}, #{circle.radius}, #{color_args(circle.color)});"
         end.join("\n")
         draw_lines = metadata.lines.map do |line|
-          "  spwgl_draw_line(#{line.x1}, #{line.y1}, #{line.x2}, #{line.y2}, #{line.width}, #{color_id(line.color)});"
+          "  spwgl_draw_line(#{line.x1}, #{line.y1}, #{line.x2}, #{line.y2}, #{line.width}, #{color_args(line.color)});"
         end.join("\n")
         draw_commands = [draw_rects, draw_circles, draw_lines].reject(&:empty?).join("\n")
         draw_commands = "#{draw_commands}\n" unless draw_commands.empty?
@@ -194,25 +194,22 @@ module Spwgl
             if (runtime) runtime.beginFrame(#{JSON.generate(metadata.clear)});
           });
 
-          EM_JS(void, spwgl_draw_rect, (double x, double y, double w, double h, int color_id), {
+          EM_JS(void, spwgl_draw_rect, (double x, double y, double w, double h, double r, double g, double b, double a), {
             const runtime = globalThis.__spwglRuntime;
             if (!runtime) return;
-            const names = ["red", "green", "blue", "white", "black"];
-            runtime.drawRect(x, y, w, h, names[color_id] || "red");
+            runtime.drawRect(x, y, w, h, [r, g, b, a]);
           });
 
-          EM_JS(void, spwgl_draw_circle, (double x, double y, double radius, int color_id), {
+          EM_JS(void, spwgl_draw_circle, (double x, double y, double radius, double r, double g, double b, double a), {
             const runtime = globalThis.__spwglRuntime;
             if (!runtime) return;
-            const names = ["red", "green", "blue", "white", "black"];
-            runtime.drawCircle(x, y, radius, names[color_id] || "red");
+            runtime.drawCircle(x, y, radius, [r, g, b, a]);
           });
 
-          EM_JS(void, spwgl_draw_line, (double x1, double y1, double x2, double y2, double width, int color_id), {
+          EM_JS(void, spwgl_draw_line, (double x1, double y1, double x2, double y2, double width, double r, double g, double b, double a), {
             const runtime = globalThis.__spwglRuntime;
             if (!runtime) return;
-            const names = ["red", "green", "blue", "white", "black"];
-            runtime.drawLine(x1, y1, x2, y2, width, names[color_id] || "red");
+            runtime.drawLine(x1, y1, x2, y2, width, [r, g, b, a]);
           });
 
           EM_JS(void, spwgl_kind_setup, (int kind), {
@@ -287,8 +284,9 @@ module Spwgl
         }.fetch(kind)
       end
 
-      def color_id(color_name)
-        %w[red green blue white black].index(color_name.to_s.delete_prefix("\"").delete_suffix("\"")) || 0
+      def color_args(color)
+        r, g, b, a = color
+        [r, g, b, a].join(", ")
       end
 
       def graphics_diagnostics(metadata)

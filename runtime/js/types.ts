@@ -11,9 +11,9 @@ export interface SpwglAppConfig {
 export interface SpwglRuntime {
   configure(config: SpwglAppConfig): void;
   beginFrame(color: string | Rgba): void;
-  drawRect(x: number, y: number, w: number, h: number, colorName: string): void;
-  drawCircle(x: number, y: number, radius: number, colorName: string): void;
-  drawLine(x1: number, y1: number, x2: number, y2: number, width: number, colorName: string): void;
+  drawRect(x: number, y: number, w: number, h: number, color: string | Rgba): void;
+  drawCircle(x: number, y: number, radius: number, color: string | Rgba): void;
+  drawLine(x1: number, y1: number, x2: number, y2: number, width: number, color: string | Rgba): void;
   endFrame(): void;
 }
 

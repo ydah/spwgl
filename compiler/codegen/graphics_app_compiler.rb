@@ -14,6 +14,13 @@ module Spwgl
       class NotGraphicsApp < StandardError; end
 
       DEFAULT_CLEAR = "#202028"
+      NAMED_COLORS = {
+        red: [1.0, 0.0, 0.0, 1.0],
+        green: [0.0, 1.0, 0.0, 1.0],
+        blue: [0.0, 0.2, 1.0, 1.0],
+        white: [1.0, 1.0, 1.0, 1.0],
+        black: [0.0, 0.0, 0.0, 1.0]
+      }.freeze
 
       def self.compile(input_path)
         new.compile(input_path)
@@ -134,7 +141,7 @@ module Spwgl
           y: numeric[1],
           w: numeric[2],
           h: numeric[3],
-          color: color_name(keyword_value_from_args(args, :color)) || "red"
+          color: color_value(keyword_value_from_args(args, :color), locals) || NAMED_COLORS.fetch(:red)
         )
       end
 
@@ -147,7 +154,7 @@ module Spwgl
           x: numeric[0],
           y: numeric[1],
           radius: numeric[2],
-          color: color_name(keyword_value_from_args(args, :color)) || "red"
+          color: color_value(keyword_value_from_args(args, :color), locals) || NAMED_COLORS.fetch(:red)
         )
       end
 
@@ -164,7 +171,7 @@ module Spwgl
           x2: finish[0],
           y2: finish[1],
           width: numeric_value(keyword_value_from_args(args, :width), locals) || 1.0,
-          color: color_name(keyword_value_from_args(args, :color)) || "red"
+          color: color_value(keyword_value_from_args(args, :color), locals) || NAMED_COLORS.fetch(:red)
         )
       end
 
@@ -224,11 +231,40 @@ module Spwgl
         end
       end
 
-      def color_name(node)
+      def color_value(node, locals)
         return nil unless node.is_a?(Prism::CallNode)
         return nil unless const_path(node.receiver) == "Color"
 
-        node.name.to_s if %i[red green blue white black].include?(node.name)
+        return NAMED_COLORS[node.name] if NAMED_COLORS.key?(node.name)
+        return hex_color_value(node) if node.name == :hex
+        return rgb_color_value(node, locals) if node.name == :rgb
+        return rgba_color_value(node, locals) if node.name == :rgba
+
+        nil
+      end
+
+      def hex_color_value(node)
+        first = argument_nodes(node).first
+        return nil unless first.is_a?(Prism::StringNode)
+
+        hex = first.unescaped.delete_prefix("#")
+        return nil unless /\A(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\z/.match?(hex)
+
+        channels = hex.scan(/../).map { |part| part.to_i(16) / 255.0 }
+        channels << 1.0 if channels.length == 3
+        channels
+      end
+
+      def rgb_color_value(node, locals)
+        values = argument_nodes(node).first(3).map { |arg| numeric_value(arg, locals) }
+        return nil unless values.all?
+
+        [*values, 1.0]
+      end
+
+      def rgba_color_value(node, locals)
+        values = argument_nodes(node).first(4).map { |arg| numeric_value(arg, locals) }
+        values.all? ? values : nil
       end
 
       def draw_locals(draw)

@@ -46,4 +46,25 @@ class WasmBackendTest < Minitest::Test
       refute_path_exists File.join(dist, "app.wasm")
     end
   end
+
+  def test_graphics_js_fallback_uses_rgba_color_arrays
+    Dir.mktmpdir do |dir|
+      input = File.join(dir, "app.rb")
+      dist = File.join(dir, "dist")
+      File.write(input, <<~RUBY)
+        class Demo < Spwgl::App
+          def draw
+            Canvas2D.draw_rect(1, 2, 3, 4, color: Color.hex("#ff0080"))
+          end
+        end
+
+        Spwgl.run(Demo)
+      RUBY
+
+      NoToolchainBackend.new(root: dir).build(input, dist)
+      app_js = File.read(File.join(dist, "app.js"))
+
+      assert_includes app_js, "runtime.drawRect(1, 2, 3, 4, [1.0, 0.0, 0.5019607843137255, 1.0]);"
+    end
+  end
 end

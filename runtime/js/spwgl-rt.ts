@@ -38,20 +38,20 @@ class CanvasRuntime implements SpwglRuntime {
     this.context.fillRect(0, 0, this.canvas.width, this.canvas.height);
   }
 
-  drawRect(x: number, y: number, w: number, h: number, colorName: string): void {
-    this.context.fillStyle = this.rgbaCss(colors[colorName] ?? colors.red);
+  drawRect(x: number, y: number, w: number, h: number, color: string | Rgba): void {
+    this.context.fillStyle = this.rgbaCss(this.colorValue(color));
     this.context.fillRect(x, y, w, h);
   }
 
-  drawCircle(x: number, y: number, radius: number, colorName: string): void {
-    this.context.fillStyle = this.rgbaCss(colors[colorName] ?? colors.red);
+  drawCircle(x: number, y: number, radius: number, color: string | Rgba): void {
+    this.context.fillStyle = this.rgbaCss(this.colorValue(color));
     this.context.beginPath();
     this.context.arc(x, y, radius, 0, Math.PI * 2);
     this.context.fill();
   }
 
-  drawLine(x1: number, y1: number, x2: number, y2: number, width: number, colorName: string): void {
-    this.context.strokeStyle = this.rgbaCss(colors[colorName] ?? colors.red);
+  drawLine(x1: number, y1: number, x2: number, y2: number, width: number, color: string | Rgba): void {
+    this.context.strokeStyle = this.rgbaCss(this.colorValue(color));
     this.context.lineWidth = width;
     this.context.beginPath();
     this.context.moveTo(x1, y1);
@@ -76,6 +76,11 @@ class CanvasRuntime implements SpwglRuntime {
       Number.parseInt(value.slice(4, 6), 16) / 255,
       value.length >= 8 ? Number.parseInt(value.slice(6, 8), 16) / 255 : 1
     ];
+  }
+
+  private colorValue(color: string | Rgba): Rgba {
+    if (typeof color !== "string") return color;
+    return colors[color] ?? (color.startsWith("#") ? this.hexToRgba(color) : colors.red);
   }
 
   private rgbaCss(rgba: Rgba): string {

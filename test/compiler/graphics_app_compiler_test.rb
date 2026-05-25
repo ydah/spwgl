@@ -26,9 +26,9 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_equal "#112233", plan.clear
     assert_equal "quad", plan.kind
     assert_equal 2, plan.rects.length
-    assert_equal ["blue", "white"], plan.rects.map(&:color)
+    assert_equal [[0.0, 0.2, 1.0, 1.0], [1.0, 1.0, 1.0, 1.0]], plan.rects.map(&:color)
     assert_equal 1, plan.circles.length
-    assert_equal "green", plan.circles.first.color
+    assert_equal [0.0, 1.0, 0.0, 1.0], plan.circles.first.color
     assert_equal 1, plan.lines.length
     assert_equal [1, 2, 20, 30, 3], [plan.lines.first.x1, plan.lines.first.y1, plan.lines.first.x2, plan.lines.first.y2, plan.lines.first.width]
     assert_empty plan.diagnostics
@@ -67,7 +67,7 @@ class GraphicsAppCompilerTest < Minitest::Test
 
       assert_equal "Required Demo", plan.title
       assert_equal 1, plan.rects.length
-      assert_equal "green", plan.rects.first.color
+      assert_equal [0.0, 1.0, 0.0, 1.0], plan.rects.first.color
     end
   end
 
@@ -143,6 +143,25 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_equal [10, 25, 20, 10], [plan.rects.first.x, plan.rects.first.y, plan.rects.first.w, plan.rects.first.h]
     assert_equal [10, 25, 30, 45, 3], [plan.lines.first.x1, plan.lines.first.y1, plan.lines.first.x2, plan.lines.first.y2, plan.lines.first.width]
     assert_empty plan.diagnostics
+  end
+
+  def test_extracts_rgba_draw_colors
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def draw
+          alpha = 0.5
+          Canvas2D.draw_rect(1, 2, 3, 4, color: Color.hex("#ff0080"))
+          Canvas2D.draw_circle(5, 6, 7, color: Color.rgb(0.1, 0.2, 0.3))
+          Canvas2D.draw_line(Vec2.new(0, 0), Vec2.new(1, 1), color: Color.rgba(0.4, 0.5, 0.6, alpha))
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_equal [1.0, 0.0, 128.0 / 255.0, 1.0], plan.rects.first.color
+    assert_equal [0.1, 0.2, 0.3, 1.0], plan.circles.first.color
+    assert_equal [0.4, 0.5, 0.6, 0.5], plan.lines.first.color
   end
 
   def test_clear_detection_ignores_receiver_calls
