@@ -168,6 +168,45 @@ class SSLValidatorTest < Minitest::Test
     assert_empty Spwgl::Analyzer::TypeInference.infer_shader(shader).errors
   end
 
+  def test_vertex_shader_must_assign_gl_position
+    shader = extract_shader(<<~RUBY)
+      class BadVS < Spwgl::VertexShader
+        vs_out :pos, Vec3
+
+        def main
+          pos = Vec3.new(0.0, 0.0, 0.0)
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::SSLValidator.validate(shader).map(&:message)
+    assert_includes messages, "vertex shader must assign gl_position"
+  end
+
+  def test_rejects_unsupported_literal_values_explicitly
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          a = nil
+          b = :name
+          c = [1.0]
+          d = { x: 1.0 }
+          e = 1..2
+          color = Color.rgba(1.0, 0.0, 0.0, 1.0)
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::SSLValidator.validate(shader).map(&:message)
+    assert_includes messages, "nil is not representable in SSL"
+    assert_includes messages, "symbols are not representable in SSL"
+    assert_includes messages, "arrays are not representable in SSL"
+    assert_includes messages, "hashes are not representable in SSL"
+    assert_includes messages, "ranges are not representable in SSL"
+  end
+
   private
 
   def extract_shader(source)

@@ -165,6 +165,22 @@ class WGSLBackendTest < Minitest::Test
     assert_includes wgsl, "let d = max(dot(n, l), 0.0);"
   end
 
+  def test_generates_float_clamp
+    wgsl = compile(<<~RUBY)
+      class ClampFS < Spwgl::FragmentShader
+        uniform :time, Float
+        fs_out :color, Color
+
+        def main
+          pulse = Float.clamp(time, 0.0, 1.0)
+          color = Color.rgba(pulse, pulse, pulse, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "let pulse = clamp(clamp_fs_uniforms.time, 0.0, 1.0);"
+  end
+
   def test_generates_multiple_fragment_outputs
     wgsl = compile(<<~RUBY)
       class MultiOutFS < Spwgl::FragmentShader

@@ -134,6 +134,7 @@ module Spwgl
                    when ["Color", :rgb] then infer_constructor(node, "Color", argument_types, [%w[Float Float Float]])
                    when ["Color", :rgba] then infer_constructor(node, "Color", argument_types, [%w[Float Float Float Float]])
                    when ["Float", :max], ["Float", :min] then infer_constructor(node, "Float", argument_types, [%w[Float Float]])
+                   when ["Float", :clamp] then infer_constructor(node, "Float", argument_types, [%w[Float Float Float]])
                    else
                      handled = false
                      nil

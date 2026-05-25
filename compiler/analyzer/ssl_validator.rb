@@ -85,6 +85,7 @@ module Spwgl
           if (node_class == "Prism::StringNode" || node_class == "Prism::InterpolatedStringNode") && !color_hex_literal?(node, ancestors)
             add_error(node, "string values are not representable in SSL")
           end
+          validate_forbidden_literal(node, node_class)
           add_error(node, "nested class definitions are not allowed in shader code") if node_class == "Prism::ClassNode"
           validate_call(node, method.name) if node.is_a?(Prism::CallNode)
           validate_local_write(node, assigned_outputs) if node.is_a?(Prism::LocalVariableWriteNode)
@@ -97,6 +98,7 @@ module Spwgl
 
           add_location_error(decl.location, "shader output #{decl.name} is never assigned")
         end
+        add_error(method, "vertex shader must assign gl_position") if @shader.stage == :vertex && !assigned_outputs.include?(:gl_position)
       end
 
       def validate_call(node, method_name)
@@ -119,7 +121,19 @@ module Spwgl
         if name == :gl_position && @shader.stage != :vertex
           add_error(node, "gl_position is only valid in vertex shaders")
         end
-        assigned_outputs << name if @shader.outputs.any? { |decl| decl.name.to_sym == name }
+        assigned_outputs << name if name == :gl_position || @shader.outputs.any? { |decl| decl.name.to_sym == name }
+      end
+
+      def validate_forbidden_literal(node, node_class)
+        messages = {
+          "Prism::NilNode" => "nil is not representable in SSL",
+          "Prism::SymbolNode" => "symbols are not representable in SSL",
+          "Prism::ArrayNode" => "arrays are not representable in SSL",
+          "Prism::HashNode" => "hashes are not representable in SSL",
+          "Prism::RangeNode" => "ranges are not representable in SSL"
+        }
+        message = messages[node_class]
+        add_error(node, message) if message
       end
 
       def color_hex_literal?(node, ancestors)
