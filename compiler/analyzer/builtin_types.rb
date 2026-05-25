@@ -37,6 +37,8 @@ module Spwgl
         ["Vec4", :/, "Float"] => "Vec4",
         ["Mat4", :*, "Vec4"] => "Vec4",
         ["Mat4", :*, "Mat4"] => "Mat4",
+        ["Mat3", :*, "Vec3"] => "Vec3",
+        ["Mat3", :*, "Mat3"] => "Mat3",
         ["Float", :+, "Float"] => "Float",
         ["Float", :-, "Float"] => "Float",
         ["Float", :*, "Float"] => "Float",
@@ -63,4 +65,3 @@ module Spwgl
     end
   end
 end
-

@@ -6,6 +6,8 @@ require_relative "../analyzer/type_inference"
 module Spwgl
   module Codegen
     class WGSLBackend
+      class UnsupportedExpressionError < StandardError; end
+
       def self.generate(shaders)
         new.generate(shaders)
       end
@@ -19,6 +21,8 @@ module Spwgl
       def generate_shader(shader)
         @shader = shader
         @type_result = Analyzer::TypeInference.infer_shader(shader)
+        raise UnsupportedExpressionError, @type_result.errors.map(&:to_s).join("\n") unless @type_result.errors.empty?
+
         @method_types = @type_result.respond_to?(:method_types) ? @type_result.method_types : {}
         pieces = []
         pieces << "// Generated from #{File.basename(shader.source_path)}: #{shader.class_name}"
@@ -39,7 +43,9 @@ module Spwgl
             "#{param.name}: #{Analyzer::Builtins.wgsl_type(type)}"
           end.join(", ")
           lines = ["fn #{method.name}(#{typed_params}) -> #{Analyzer::Builtins.wgsl_type(info.fetch(:return))} {"]
-          lines.concat(generate_function_body(method))
+          with_method_context(method) do
+            lines.concat(generate_function_body(method))
+          end
           lines << "}"
           lines.join("\n")
         end.join("\n\n")
@@ -92,7 +98,7 @@ module Spwgl
         return_type = entry_return_type(shader)
         lines = [stage_attr, "fn #{entry_name(shader)}(#{params}) -> #{return_type} {"]
         lines << "  var out: #{shader.class_name}_Out;" if struct_return?(shader)
-        body = generate_body(main)
+        body = with_method_context(main) { generate_body(main) }
         lines.concat(body)
         unless body.any? { |line| line.strip.start_with?("return ") }
           lines << (struct_return?(shader) ? "  return out;" : "  return vec4<f32>(0.0, 0.0, 0.0, 1.0);")
@@ -104,7 +110,7 @@ module Spwgl
       def generate_body(main)
         return [] unless main&.body
 
-        main.body.body.flat_map { |node| generate_statement(node) }
+        statement_nodes(main.body).flat_map { |node| generate_statement(node) }
       end
 
       def generate_statement(node)
@@ -117,8 +123,12 @@ module Spwgl
           elsif name == :gl_position
             ["  out.position = #{expr};"]
           else
-            ["  let #{name} = #{expr};"]
+            [local_write_statement(name, expr)]
           end
+        when Prism::IfNode
+          generate_if(node)
+        when Prism::ReturnNode
+          ["  return #{generate_return_expression(node)};"]
         else
           ["  #{generate_expression(node)};"]
         end
@@ -136,10 +146,20 @@ module Spwgl
           "false"
         when Prism::LocalVariableReadNode
           node.name.to_s
+        when Prism::ConstantReadNode
+          node.name.to_s
+        when Prism::ParenthesesNode
+          "(#{generate_expression(statement_nodes(node.body).first)})"
+        when Prism::IfNode
+          raise UnsupportedExpressionError, "if expressions are not supported; use statement if"
+        when Prism::AndNode
+          "(#{generate_expression(node.left)} && #{generate_expression(node.right)})"
+        when Prism::OrNode
+          "(#{generate_expression(node.left)} || #{generate_expression(node.right)})"
         when Prism::CallNode
           generate_call(node)
         else
-          node&.slice.to_s
+          raise UnsupportedExpressionError, "unsupported expression #{node.class.name.split('::').last}"
         end
       end
 
@@ -152,19 +172,23 @@ module Spwgl
           return "#{node.name}(#{args.join(', ')})"
         end
 
-        return generate_operator(node) if %i[+ - * /].include?(node.name)
+        return generate_operator(node) if %i[+ - * / < <= > >= == !=].include?(node.name)
+        return "(!#{generate_expression(node.receiver)})" if node.name == :!
         return "pow(#{generate_expression(node.receiver)}, #{generate_expression(node.arguments.arguments.first)})" if node.name == :**
+        return generate_builtin_function(node) if node.receiver.nil? && builtin_function?(node.name)
 
         receiver = node.receiver ? generate_expression(node.receiver) : nil
-        args = (node.arguments&.arguments || []).map { |arg| generate_expression(arg) }
         receiver_name = receiver&.to_s
+        return color_hex_literal(node) if receiver_name == "Color" && node.name == :hex
+
+        args = (node.arguments&.arguments || []).map { |arg| generate_expression(arg) }
 
         case [receiver_name, node.name]
-        when ["Vec2", :new] then "vec2<f32>(#{args.join(', ')})"
-        when ["Vec3", :new] then "vec3<f32>(#{args.join(', ')})"
-        when ["Vec4", :new] then "vec4<f32>(#{args.join(', ')})"
-        when ["Color", :new], ["Color", :rgba] then "vec4<f32>(#{args.join(', ')})"
-        when ["Color", :rgb] then "vec4<f32>(#{args.join(', ')}, 1.0)"
+        when ["Vec2", :new] then "vec2<f32>(#{float_args(node).join(', ')})"
+        when ["Vec3", :new] then "vec3<f32>(#{float_args(node).join(', ')})"
+        when ["Vec4", :new] then "vec4<f32>(#{float_args(node).join(', ')})"
+        when ["Color", :new], ["Color", :rgba] then "vec4<f32>(#{float_args(node).join(', ')})"
+        when ["Color", :rgb] then "vec4<f32>(#{float_args(node).join(', ')}, 1.0)"
         when ["Float", :max] then "max(#{args.join(', ')})"
         when ["Float", :min] then "min(#{args.join(', ')})"
         else
@@ -185,7 +209,12 @@ module Spwgl
         return "#{receiver}.#{node.name}" if %i[xy xyz rgb rgba x y z w].include?(node.name)
         return "textureSample(#{receiver}, #{receiver}_sampler, #{args.first})" if node.name == :sample
 
-        "#{receiver}.#{node.name}(#{args.join(', ')})"
+        raise UnsupportedExpressionError, "unsupported call #{receiver}.#{node.name}"
+      end
+
+      def generate_builtin_function(node)
+        args = (node.arguments&.arguments || []).map { |arg| generate_expression(arg) }
+        "#{node.name}(#{args.join(', ')})"
       end
 
       def entry_return_type(shader)
@@ -212,6 +241,16 @@ module Spwgl
         @shader.outputs.map { |decl| decl.name.to_sym }
       end
 
+      def local_write_statement(name, expr)
+        if @emitted_locals[name]
+          return "  #{name} = #{expr};"
+        end
+
+        @emitted_locals[name] = true
+        keyword = @assignment_counts[name] && @assignment_counts[name] > 1 ? "var" : "let"
+        "  #{keyword} #{name} = #{expr};"
+      end
+
       def in_scope_name?(name)
         (@shader.inputs + @shader.outputs + @shader.uniforms).any? { |decl| decl.name.to_sym == name.to_sym }
       end
@@ -221,19 +260,53 @@ module Spwgl
       end
 
       def generate_function_body(method)
-        body = method.body&.body || []
+        body = statement_nodes(method.body)
         return ["  return;"] if body.empty?
 
         lines = []
         body[0...-1].each { |node| lines.concat(generate_statement(node)) }
         last = body.last
-        if last.is_a?(Prism::LocalVariableWriteNode)
+        if last.is_a?(Prism::ReturnNode)
+          lines.concat(generate_statement(last))
+        elsif last.is_a?(Prism::LocalVariableWriteNode)
           lines.concat(generate_statement(last))
           lines << "  return #{last.name};"
         else
           lines << "  return #{generate_expression(last)};"
         end
         lines
+      end
+
+      def generate_if(node)
+        lines = ["  if (#{generate_expression(node.predicate)}) {"]
+        lines.concat(nested_statements(node.statements))
+        lines << "  }"
+        else_lines = generate_else(node.subsequent)
+        lines.concat(else_lines) unless else_lines.empty?
+        lines
+      end
+
+      def generate_else(node)
+        case node
+        when Prism::ElseNode
+          ["  else {", *nested_statements(node.statements), "  }"]
+        when Prism::IfNode
+          nested = generate_if(node)
+          ["  else #{nested.first.strip}", *nested[1..]]
+        else
+          []
+        end
+      end
+
+      def nested_statements(statements)
+        statement_nodes(statements).flat_map { |child| generate_statement(child) }.map { |line| "  #{line}" }
+      end
+
+      def generate_return_expression(node)
+        args = node.arguments&.arguments || []
+        return "" if args.empty?
+
+        generate_expression(args.first)
       end
 
       def scoped_name(name)
@@ -254,6 +327,64 @@ module Spwgl
 
       def texture_type?(type)
         type == "Texture2D"
+      end
+
+      def with_method_context(method)
+        previous_counts = @assignment_counts
+        previous_emitted = @emitted_locals
+        @assignment_counts = assignment_counts(method&.body)
+        @emitted_locals = {}
+        yield
+      ensure
+        @assignment_counts = previous_counts
+        @emitted_locals = previous_emitted
+      end
+
+      def assignment_counts(body)
+        counts = Hash.new(0)
+        walk(body) do |node|
+          next unless node.is_a?(Prism::LocalVariableWriteNode)
+          next if output_names.include?(node.name.to_sym) || node.name.to_sym == :gl_position
+
+          counts[node.name.to_sym] += 1
+        end
+        counts
+      end
+
+      def statement_nodes(statements)
+        return [] unless statements&.respond_to?(:body)
+
+        statements.body || []
+      end
+
+      def float_args(node)
+        (node.arguments&.arguments || []).map { |arg| generate_float_expression(arg) }
+      end
+
+      def generate_float_expression(node)
+        return "#{node.value}.0" if node.is_a?(Prism::IntegerNode)
+
+        generate_expression(node)
+      end
+
+      def color_hex_literal(node)
+        string = node.arguments.arguments.first.unescaped.delete_prefix("#")
+        channels = string.scan(/../).map { |part| part.to_i(16) / 255.0 }
+        channels << 1.0 if channels.length == 3
+        "vec4<f32>(#{channels.map { |value| float_literal(value) }.join(', ')})"
+      end
+
+      def builtin_function?(name)
+        %i[sin cos tan abs floor ceil length distance reflect clamp mix smoothstep].include?(name)
+      end
+
+      def walk(node, &block)
+        return unless node
+
+        yield node
+        return unless node.respond_to?(:child_nodes)
+
+        node.child_nodes.compact.each { |child| walk(child, &block) }
       end
 
       def underscore(name)

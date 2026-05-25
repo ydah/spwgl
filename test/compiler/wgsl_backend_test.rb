@@ -205,6 +205,74 @@ class WGSLBackendTest < Minitest::Test
     assert_includes wgsl, "let adjusted = gamma_correct(normal);"
   end
 
+  def test_generates_color_hex_literal
+    wgsl = compile(<<~RUBY)
+      class HexFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          color = Color.hex("#ff0080")
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "return vec4<f32>(1.0, 0.0, 0.5019607843137255, 1.0);"
+  end
+
+  def test_generates_if_comparison_and_boolean_operators
+    wgsl = compile(<<~RUBY)
+      class BranchFS < Spwgl::FragmentShader
+        uniform :time, Float
+        fs_out :color, Color
+
+        def main
+          if time > 1.0 && !(time > 3.0)
+            color = Color.rgb(1, 0, 0)
+          else
+            color = Color.rgb(0, 0, 1)
+          end
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "if (((branch_fs_uniforms.time > 1.0) && (!((branch_fs_uniforms.time > 3.0))))) {"
+    assert_includes wgsl, "return vec4<f32>(1.0, 0.0, 0.0, 1.0);"
+    assert_includes wgsl, "return vec4<f32>(0.0, 0.0, 1.0, 1.0);"
+  end
+
+  def test_generates_var_for_reassigned_locals
+    wgsl = compile(<<~RUBY)
+      class ReassignFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          pulse = 0.0
+          pulse = 1.0
+          color = Color.rgba(pulse, pulse, pulse, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "var pulse = 0.0;"
+    assert_includes wgsl, "pulse = 1.0;"
+  end
+
+  def test_rejects_unsupported_expression_before_generating_wgsl
+    error = assert_raises(Spwgl::Codegen::WGSLBackend::UnsupportedExpressionError) do
+      compile(<<~RUBY)
+        class BadFS < Spwgl::FragmentShader
+          fs_out :color, Color
+
+          def main
+            color = [1.0, 0.0, 0.0]
+          end
+        end
+      RUBY
+    end
+
+    assert_includes error.message, "unsupported expression ArrayNode"
+  end
+
   private
 
   def compile(source)

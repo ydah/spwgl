@@ -74,6 +74,100 @@ class SSLValidatorTest < Minitest::Test
     assert_equal "Vec3", result.locals[:adjusted]
   end
 
+  def test_validates_shader_structure_and_declarations
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        vs_in :pos, Vec3
+        fs_out :color, MissingType
+        fs_out :color, Color
+
+        def helper(a = 1.0)
+          a
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::SSLValidator.validate(shader).map(&:message)
+    assert_includes messages, "vs_in is not valid in fragment shader"
+    assert_includes messages, "unknown shader type MissingType"
+    assert_includes messages, "duplicate declaration color"
+    assert_includes messages, "shader must define main"
+    assert_includes messages, "shader helper methods only support required positional arguments"
+  end
+
+  def test_rejects_fragment_position_and_unassigned_outputs
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          gl_position = Vec4.new(0.0, 0.0, 0.0, 1.0)
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::SSLValidator.validate(shader).map(&:message)
+    assert_includes messages, "gl_position is only valid in vertex shaders"
+    assert_includes messages, "shader output color is never assigned"
+  end
+
+  def test_detects_mutual_recursion
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          color = Color.rgba(a(1.0), 0.0, 0.0, 1.0)
+        end
+
+        def a(v)
+          b(v)
+        end
+
+        def b(v)
+          a(v)
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::SSLValidator.validate(shader).map(&:message)
+    assert messages.count("recursive shader methods are not allowed") >= 2
+  end
+
+  def test_constructor_and_method_errors_are_diagnostic
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          c = Vec2.new(1.0)
+          d = Vec2.new(1.0, 2.0).cross(Vec2.new(3.0, 4.0))
+          color = Color.hex("#xyz")
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::TypeInference.infer_shader(shader).errors.map(&:message)
+    assert messages.any? { |message| message.include?("new expects (Float, Float)") }
+    assert messages.any? { |message| message.include?("unsupported call Vec2.cross") }
+    assert_includes messages, "Color.hex expects RRGGBB or RRGGBBAA"
+  end
+
+  def test_allows_color_hex_literals
+    shader = extract_shader(<<~RUBY)
+      class GoodFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          color = Color.hex("#ff0080")
+        end
+      end
+    RUBY
+
+    assert_empty Spwgl::Analyzer::SSLValidator.validate(shader)
+    assert_empty Spwgl::Analyzer::TypeInference.infer_shader(shader).errors
+  end
+
   private
 
   def extract_shader(source)

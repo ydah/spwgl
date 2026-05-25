@@ -2,7 +2,7 @@
 
 module Spwgl
   module Frontend
-    ShaderDeclaration = Struct.new(:name, :type, :location, keyword_init: true)
+    ShaderDeclaration = Struct.new(:name, :type, :location, :method_name, keyword_init: true)
     Shader = Struct.new(
       :class_name,
       :stage,
@@ -86,7 +86,8 @@ module Spwgl
         ShaderDeclaration.new(
           name: declaration_name(name_node),
           type: const_path(type_node),
-          location: node.location
+          location: node.location,
+          method_name: node.name
         )
       end
 

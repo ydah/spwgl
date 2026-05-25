@@ -16,6 +16,13 @@ module Spwgl
     TypeResult = Struct.new(:shader, :locals, :errors, :method_types, keyword_init: true)
 
     class TypeInference
+      ARITHMETIC_OPERATORS = %i[+ - * /].freeze
+      COMPARISON_OPERATORS = %i[< <= > >= == !=].freeze
+      UNARY_BUILTINS = %i[sin cos tan abs floor ceil].freeze
+      LENGTH_BUILTINS = %i[length].freeze
+      TWO_ARG_BUILTINS = %i[distance reflect].freeze
+      THREE_ARG_FLOAT_FUNCTIONS = %i[clamp mix smoothstep].freeze
+
       def self.infer_shader(shader)
         new(shader).infer
       end
@@ -45,7 +52,7 @@ module Spwgl
 
       def infer_statements(statements)
         last_type = nil
-        statements.body.each { |node| last_type = infer_statement(node) }
+        statement_nodes(statements).each { |node| last_type = infer_statement(node) }
         last_type
       end
 
@@ -53,6 +60,8 @@ module Spwgl
         case node
         when Prism::LocalVariableWriteNode
           assign_type(node.name, infer_expression(node.value), node)
+        when Prism::ReturnNode
+          infer_return(node)
         else
           infer_expression(node)
         end
@@ -81,6 +90,12 @@ module Spwgl
           @locals[node.name.to_sym] || unknown(node, "undefined variable #{node.name}")
         when Prism::ConstantReadNode
           node.name.to_s
+        when Prism::ParenthesesNode
+          infer_statements(node.body)
+        when Prism::IfNode
+          infer_if(node)
+        when Prism::AndNode, Prism::OrNode
+          infer_boolean_operator(node)
         when Prism::CallNode
           infer_call(node)
         else
@@ -92,37 +107,58 @@ module Spwgl
         return @locals[node.name.to_sym] if node.receiver.nil? && @locals.key?(node.name.to_sym) && node.arguments.nil?
         return infer_shader_method_call(node) if node.receiver.nil? && shader_method?(node.name)
         return infer_power(node) if node.name == :**
+        return infer_not(node) if node.name == :!
+        return infer_builtin_function(node) if node.receiver.nil? && builtin_function?(node.name)
 
-        if operator?(node.name)
+        if arithmetic_operator?(node.name)
           left = infer_expression(node.receiver)
           right = infer_expression(node.arguments&.arguments&.first)
           return Builtins.operator_result(left, node.name, right) || unknown(node, "unsupported operator #{left} #{node.name} #{right}")
         end
 
-        receiver_type = node.receiver ? infer_expression(node.receiver) : nil
-        argument_types = (node.arguments&.arguments || []).map { |arg| infer_expression(arg) }
+        return infer_comparison(node) if comparison_operator?(node.name)
 
-        case [receiver_type, node.name]
-        when ["Vec2", :new] then "Vec2"
-        when ["Vec3", :new] then "Vec3"
-        when ["Vec4", :new] then "Vec4"
-        when ["Color", :new], ["Color", :rgb], ["Color", :rgba], ["Color", :hex] then "Color"
-        when ["Float", :max], ["Float", :min] then "Float"
-        when ["Texture2D", :sample] then argument_types.first == "Vec2" ? "Color" : unknown(node, "Texture2D#sample expects Vec2")
-        else
-          infer_instance_call(node, receiver_type, argument_types)
+        receiver_type = node.receiver ? infer_expression(node.receiver) : nil
+        args = node.arguments&.arguments || []
+        return infer_color_hex(node, args) if type_constant?(node.receiver, "Color") && node.name == :hex
+
+        argument_types = args.map { |arg| infer_expression(arg) }
+
+        if type_constant?(node.receiver)
+          handled = true
+          result = case [receiver_type, node.name]
+                   when ["Vec2", :new] then infer_constructor(node, "Vec2", argument_types, [%w[Float Float]])
+                   when ["Vec3", :new] then infer_constructor(node, "Vec3", argument_types, [%w[Float Float Float]])
+                   when ["Vec4", :new] then infer_constructor(node, "Vec4", argument_types, [%w[Float Float Float Float], %w[Vec3 Float]])
+                   when ["Color", :new] then infer_constructor(node, "Color", argument_types, [%w[Float Float Float Float], %w[Vec3 Float]])
+                   when ["Color", :rgb] then infer_constructor(node, "Color", argument_types, [%w[Float Float Float]])
+                   when ["Color", :rgba] then infer_constructor(node, "Color", argument_types, [%w[Float Float Float Float]])
+                   when ["Float", :max], ["Float", :min] then infer_constructor(node, "Float", argument_types, [%w[Float Float]])
+                   else
+                     handled = false
+                     nil
+                   end
+          return nil if handled && result.nil?
+          return result if result
         end
+
+        return argument_types.first == "Vec2" ? "Color" : unknown(node, "Texture2D#sample expects Vec2") if receiver_type == "Texture2D" && node.name == :sample
+
+        infer_instance_call(node, receiver_type, argument_types)
       end
 
       def infer_instance_call(node, receiver_type, argument_types)
         return receiver_type if node.name == :normalize && vector?(receiver_type)
         return "Float" if node.name == :dot && vector?(receiver_type) && argument_types.first == receiver_type
         return "Vec3" if node.name == :cross && receiver_type == "Vec3" && argument_types.first == "Vec3"
-        return "Vec3" if node.name == :xyz && receiver_type == "Vec4"
-        return "Vec3" if node.name == :rgb && receiver_type == "Color"
-        return "Float" if %i[x y z w].include?(node.name) && vector?(receiver_type)
+        if swizzle?(node.name)
+          type = swizzle_type(receiver_type, node.name)
+          return type if type
 
-        unknown(node, "unsupported call #{receiver_type || 'self'}.#{node.name}")
+          return unknown(node, "unsupported swizzle #{receiver_type || 'self'}.#{node.name}")
+        end
+
+        unknown(node, "unsupported call #{receiver_type || 'self'}.#{node.name}#{candidate_suffix(receiver_type)}")
       end
 
       def infer_shader_method_call(node)
@@ -163,16 +199,211 @@ module Spwgl
         unknown(node, "unsupported operator #{left} ** #{right}")
       end
 
-      def operator?(name)
-        %i[+ - * /].include?(name)
+      def infer_comparison(node)
+        left = infer_expression(node.receiver)
+        right = infer_expression(node.arguments&.arguments&.first)
+        return "Bool" if comparable?(left, right)
+
+        unknown(node, "unsupported comparison #{left} #{node.name} #{right}")
+      end
+
+      def infer_boolean_operator(node)
+        left = infer_expression(node.left)
+        right = infer_expression(node.right)
+        return "Bool" if left == "Bool" && right == "Bool"
+
+        unknown(node, "boolean operators require Bool operands")
+      end
+
+      def infer_not(node)
+        receiver = infer_expression(node.receiver)
+        return "Bool" if receiver == "Bool"
+
+        unknown(node, "! requires Bool")
+      end
+
+      def infer_if(node)
+        condition = infer_expression(node.predicate)
+        add_error(node.predicate, "if condition must be Bool") unless condition == "Bool" || condition.nil?
+
+        before = @locals.dup
+        then_type = infer_statements(node.statements)
+        then_locals = @locals
+        @locals = before.dup
+        else_type = infer_else(node.subsequent)
+        else_locals = @locals
+        @locals = join_locals(before, then_locals, else_locals)
+        join_types(then_type, else_type)
+      end
+
+      def infer_else(node)
+        case node
+        when Prism::ElseNode
+          infer_statements(node.statements)
+        when Prism::IfNode
+          infer_if(node)
+        else
+          nil
+        end
+      end
+
+      def infer_return(node)
+        args = node.arguments&.arguments || []
+        return nil if args.empty?
+
+        infer_expression(args.first)
+      end
+
+      def infer_builtin_function(node)
+        args = node.arguments&.arguments || []
+        types = args.map { |arg| infer_expression(arg) }
+        return infer_unary_builtin(node, types) if UNARY_BUILTINS.include?(node.name)
+        return infer_length_builtin(node, types) if LENGTH_BUILTINS.include?(node.name)
+        return infer_two_arg_builtin(node, types) if TWO_ARG_BUILTINS.include?(node.name)
+        return infer_fixed_arity_builtin(node, types, 3) if THREE_ARG_FLOAT_FUNCTIONS.include?(node.name)
+
+        unknown(node, "unsupported builtin function #{node.name}")
+      end
+
+      def infer_unary_builtin(node, types)
+        return types.first if types.length == 1 && (numeric?(types.first) || vector?(types.first))
+
+        unknown(node, "#{node.name} expects one numeric or vector argument")
+      end
+
+      def infer_length_builtin(node, types)
+        return "Float" if types.length == 1 && vector?(types.first)
+
+        unknown(node, "#{node.name} expects one vector argument")
+      end
+
+      def infer_two_arg_builtin(node, types)
+        return "Float" if node.name == :distance && types.length == 2 && types.first == types.last && vector?(types.first)
+        return types.first if node.name == :reflect && types.length == 2 && types.first == types.last && vector?(types.first)
+
+        unknown(node, "#{node.name} expects two compatible vector arguments")
+      end
+
+      def infer_fixed_arity_builtin(node, types, arity)
+        return types.first if types.length == arity && types.all? { |type| compatible?(types.first, type) }
+
+        unknown(node, "#{node.name} expects #{arity} compatible arguments")
+      end
+
+      def infer_constructor(node, result_type, actual_types, signatures)
+        return result_type if signatures.any? { |signature| signature_matches?(signature, actual_types) }
+
+        expected = signatures.map { |signature| "(#{signature.join(', ')})" }.join(" or ")
+        unknown(node, "#{node.name} expects #{expected}, got (#{actual_types.map { |type| type || 'unknown' }.join(', ')})")
+      end
+
+      def infer_color_hex(node, args)
+        unless args.length == 1 && args.first.is_a?(Prism::StringNode)
+          return unknown(node, "Color.hex expects one literal string")
+        end
+
+        hex = args.first.unescaped.delete_prefix("#")
+        return "Color" if /\A(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\z/.match?(hex)
+
+        unknown(node, "Color.hex expects RRGGBB or RRGGBBAA")
+      end
+
+      def arithmetic_operator?(name)
+        ARITHMETIC_OPERATORS.include?(name)
+      end
+
+      def comparison_operator?(name)
+        COMPARISON_OPERATORS.include?(name)
+      end
+
+      def builtin_function?(name)
+        UNARY_BUILTINS.include?(name) || LENGTH_BUILTINS.include?(name) || TWO_ARG_BUILTINS.include?(name) || THREE_ARG_FLOAT_FUNCTIONS.include?(name)
+      end
+
+      def type_constant?(node, expected = nil)
+        return false unless node.is_a?(Prism::ConstantReadNode)
+        return true unless expected
+
+        node.name.to_s == expected
       end
 
       def vector?(type)
         %w[Vec2 Vec3 Vec4 Color].include?(type)
       end
 
+      def numeric?(type)
+        %w[Float Int].include?(type)
+      end
+
+      def comparable?(left, right)
+        return true if compatible?(left, right) || compatible?(right, left)
+
+        numeric?(left) && numeric?(right)
+      end
+
       def compatible?(expected, actual)
         expected == actual || (expected == "Float" && actual == "Int") || (expected == "Color" && actual == "Vec4")
+      end
+
+      def signature_matches?(signature, actual_types)
+        return false unless signature.length == actual_types.length
+
+        signature.zip(actual_types).all? { |expected, actual| compatible?(expected, actual) }
+      end
+
+      def swizzle?(name)
+        %i[x y z w xy xyz rgb rgba].include?(name)
+      end
+
+      def swizzle_type(receiver_type, name)
+        components = {
+          Vec2: %i[x y],
+          Vec3: %i[x y z],
+          Vec4: %i[x y z w],
+          Color: %i[r g b a x y z w]
+        }.fetch(receiver_type&.to_sym, [])
+        requested = name.to_s.chars.map(&:to_sym)
+        return nil unless requested.all? { |component| components.include?(component) }
+
+        case requested.length
+        when 1 then "Float"
+        when 2 then "Vec2"
+        when 3 then "Vec3"
+        when 4 then receiver_type == "Color" ? "Color" : "Vec4"
+        end
+      end
+
+      def join_types(left, right)
+        return left if right.nil?
+        return right if left.nil?
+        return left if compatible?(left, right)
+        return right if compatible?(right, left)
+
+        nil
+      end
+
+      def join_locals(before, then_locals, else_locals)
+        keys = then_locals.keys | else_locals.keys
+        keys.each_with_object(before.dup) do |key, locals|
+          joined = join_types(then_locals[key], else_locals[key])
+          locals[key] = joined if joined
+        end
+      end
+
+      def statement_nodes(statements)
+        return [] unless statements&.respond_to?(:body)
+
+        statements.body || []
+      end
+
+      def candidate_suffix(receiver_type)
+        candidates = {
+          "Vec2" => " (candidates: normalize, dot, x, y, xy)",
+          "Vec3" => " (candidates: normalize, dot, cross, x, y, z, xy, xyz)",
+          "Vec4" => " (candidates: normalize, dot, x, y, z, w, xy, xyz, rgba)",
+          "Color" => " (candidates: rgb, rgba, x, y, z, w)"
+        }
+        candidates.fetch(receiver_type, "")
       end
 
       def unknown(node, message)
