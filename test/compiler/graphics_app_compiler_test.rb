@@ -31,6 +31,7 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_equal "green", plan.circles.first.color
     assert_equal 1, plan.lines.length
     assert_equal [1, 2, 20, 30, 3], [plan.lines.first.x1, plan.lines.first.y1, plan.lines.first.x2, plan.lines.first.y2, plan.lines.first.width]
+    assert_empty plan.diagnostics
   end
 
   def test_detects_cube_and_phong_from_setup_body
@@ -91,6 +92,54 @@ class GraphicsAppCompilerTest < Minitest::Test
       assert_equal 400, plan.width
       assert_equal 1, plan.circles.length
     end
+  end
+
+  def test_reports_non_literal_run_config
+    plan = compile(<<~RUBY)
+      WIDTH = 320
+
+      class Demo < Spwgl::App
+      end
+
+      Spwgl.run(Demo, width: WIDTH, height: 240, title: "Demo")
+    RUBY
+
+    assert_equal 800, plan.width
+    assert_includes plan.diagnostics.map(&:message), "Spwgl.run width must be a literal integer"
+  end
+
+  def test_reports_unsupported_draw_command_arguments
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def draw
+          Canvas2D.draw_rect(10, dynamic_x, 30, 40, color: Color.blue)
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_empty plan.rects
+    assert_includes plan.diagnostics.map(&:message), "unsupported Canvas2D.draw_rect arguments"
+  end
+
+  def test_clear_detection_ignores_receiver_calls
+    plan = compile(<<~RUBY)
+      class Other
+        def self.clear(_color)
+        end
+      end
+
+      class Demo < Spwgl::App
+        def draw
+          Other.clear(Color.hex("#ffffff"))
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_equal Spwgl::Codegen::GraphicsAppCompiler::DEFAULT_CLEAR, plan.clear
   end
 
   def test_rejects_non_graphics_program

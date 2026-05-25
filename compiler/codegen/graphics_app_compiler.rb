@@ -7,7 +7,8 @@ module Spwgl
     GraphicsRect = Struct.new(:x, :y, :w, :h, :color, keyword_init: true)
     GraphicsCircle = Struct.new(:x, :y, :radius, :color, keyword_init: true)
     GraphicsLine = Struct.new(:x1, :y1, :x2, :y2, :width, :color, keyword_init: true)
-    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :kind, keyword_init: true)
+    GraphicsDiagnostic = Struct.new(:message, :line, :column, keyword_init: true)
+    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :kind, :diagnostics, keyword_init: true)
 
     class GraphicsAppCompiler
       class NotGraphicsApp < StandardError; end
@@ -19,6 +20,7 @@ module Spwgl
       end
 
       def compile(input_path)
+        @diagnostics = []
         programs = Frontend::Parser.parse_graph(input_path)
         run_call = find_run_call(programs)
         raise NotGraphicsApp, "Spwgl.run not found" unless run_call
@@ -35,7 +37,8 @@ module Spwgl
           rects: draw_commands(app_class, :draw_rect),
           circles: draw_commands(app_class, :draw_circle),
           lines: draw_commands(app_class, :draw_line),
-          kind: app_kind(app_class, input_path)
+          kind: app_kind(app_class, input_path),
+          diagnostics: @diagnostics
         )
       end
 
@@ -70,6 +73,7 @@ module Spwgl
       def run_title(run_call)
         value = keyword_value(run_call, :title)
         return value.unescaped if value.is_a?(Prism::StringNode)
+        add_diagnostic(value, "Spwgl.run title must be a literal string") if value
 
         nil
       end
@@ -77,6 +81,7 @@ module Spwgl
       def run_integer(run_call, key)
         value = keyword_value(run_call, key)
         return value.value if value.is_a?(Prism::IntegerNode)
+        add_diagnostic(value, "Spwgl.run #{key} must be a literal integer") if value
 
         nil
       end
@@ -86,7 +91,7 @@ module Spwgl
         return nil unless draw&.body
 
         clear_call = find_node(draw.body) do |node|
-          node.is_a?(Prism::CallNode) && node.name == :clear
+          node.is_a?(Prism::CallNode) && node.name == :clear && node.receiver.nil?
         end
         return nil unless clear_call
 
@@ -103,7 +108,9 @@ module Spwgl
           next unless node.name == name
           next unless const_path(node.receiver) == "Canvas2D"
 
-          nodes << command_from_call(node)
+          command = command_from_call(node)
+          add_diagnostic(node, "unsupported Canvas2D.#{name} arguments") unless command
+          nodes << command
         end
         nodes.compact
       end
@@ -285,6 +292,17 @@ module Spwgl
         return unless node.respond_to?(:child_nodes)
 
         node.child_nodes.compact.each { |child| walk(child, &block) }
+      end
+
+      def add_diagnostic(node, message)
+        return unless node&.respond_to?(:location)
+
+        location = node.location
+        @diagnostics << GraphicsDiagnostic.new(
+          message: message,
+          line: location.start_line,
+          column: location.start_column
+        )
       end
     end
   end

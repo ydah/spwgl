@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+
+require "stringio"
+require "tmpdir"
+require_relative "../test_helper"
+require "main"
+
+class CLITest < Minitest::Test
+  def test_build_supports_out_dir_and_writes_dependency_metadata
+    Dir.mktmpdir do |dir|
+      app = File.join(dir, "app.rb")
+      dep = File.join(dir, "dep.rb")
+      dist = File.join(dir, "dist")
+      File.write(dep, <<~RUBY)
+        class Demo < Spwgl::App
+        end
+      RUBY
+      File.write(app, <<~RUBY)
+        require_relative "dep"
+        Spwgl.run(Demo, title: "Demo")
+      RUBY
+      stdout = StringIO.new
+      stderr = StringIO.new
+
+      without_emcc do
+        status = Spwgl::CLI.new(["build", app, "--out-dir", dist], stdout: stdout, stderr: stderr).run
+
+        assert_equal 0, status, stderr.string
+      end
+      metadata = JSON.parse(File.read(File.join(dist, "spwgl-build.json")))
+      assert_equal File.expand_path(app), metadata.fetch("source")
+      assert_includes metadata.fetch("dependencies"), File.expand_path(dep)
+      assert_includes stdout.string, "0 errors"
+    end
+  end
+
+  private
+
+  def without_emcc
+    previous_path = ENV["PATH"]
+    ENV["PATH"] = "/usr/bin:/bin"
+    yield
+  ensure
+    ENV["PATH"] = previous_path
+  end
+end

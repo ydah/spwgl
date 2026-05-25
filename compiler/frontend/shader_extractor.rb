@@ -2,7 +2,7 @@
 
 module Spwgl
   module Frontend
-    ShaderDeclaration = Struct.new(:name, :type, :location, :method_name, keyword_init: true)
+    ShaderDeclaration = Struct.new(:name, :type, :location, :method_name, :source_path, keyword_init: true)
     Shader = Struct.new(
       :class_name,
       :stage,
@@ -31,6 +31,7 @@ module Spwgl
       end
 
       def extract(program)
+        @program_path = program.path
         shaders = []
         walk(program.prism) do |node|
           next unless node.is_a?(Prism::ClassNode)
@@ -87,7 +88,8 @@ module Spwgl
           name: declaration_name(name_node),
           type: const_path(type_node),
           location: node.location,
-          method_name: node.name
+          method_name: node.name,
+          source_path: @program_path
         )
       end
 

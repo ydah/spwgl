@@ -87,7 +87,7 @@ module Spwgl
           mode: :graphics_wasm,
           app_js: app_js,
           app_wasm: app_wasm,
-          diagnostics: ["emitted WebGPU WASM frame module"]
+          diagnostics: ["emitted WebGPU WASM frame module", *graphics_diagnostics(metadata)]
         )
       end
 
@@ -99,7 +99,7 @@ module Spwgl
           mode: :js_fallback,
           app_js: app_js,
           app_wasm: nil,
-          diagnostics: ["#{reason}; emitted JavaScript runtime"]
+          diagnostics: ["#{reason}; emitted JavaScript runtime", *graphics_diagnostics(metadata)]
         )
       end
 
@@ -289,6 +289,10 @@ module Spwgl
 
       def color_id(color_name)
         %w[red green blue white black].index(color_name.to_s.delete_prefix("\"").delete_suffix("\"")) || 0
+      end
+
+      def graphics_diagnostics(metadata)
+        metadata.diagnostics.map { |diagnostic| "graphics warning: #{diagnostic.line}:#{diagnostic.column}: #{diagnostic.message}" }
       end
 
       def run_command(command)

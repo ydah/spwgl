@@ -6,6 +6,7 @@ require_relative "frontend/parser"
 require_relative "frontend/shader_extractor"
 require_relative "analyzer/ssl_validator"
 require_relative "analyzer/type_inference"
+require_relative "analyzer/shader_linker"
 require_relative "codegen/wasm_backend"
 require_relative "codegen/wgsl_backend"
 require_relative "bundler/html_packager"
@@ -59,6 +60,7 @@ module Spwgl
 
       @stdout.puts "built #{input} -> #{dist_dir}/ (#{artifact.mode})"
       artifact.diagnostics.each { |message| @stdout.puts "note: #{message}" }
+      @stdout.puts "#{shaders.length} shaders, #{artifact.diagnostics.length} notes, 0 errors"
       0
     end
 
@@ -88,6 +90,7 @@ module Spwgl
         type_result = Analyzer::TypeInference.infer_shader(shader)
         errors.concat(type_result.errors)
       end
+      errors.concat(Analyzer::ShaderLinker.validate(shaders)) if errors.empty?
       errors.each { |error| @stderr.puts error.to_s }
       errors
     end

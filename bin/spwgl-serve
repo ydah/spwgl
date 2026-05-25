@@ -23,41 +23,52 @@ server = WEBrick::HTTPServer.new(
   Logger: WEBrick::Log.new($stderr, WEBrick::Log::INFO)
 )
 
+WEBrick::HTTPUtils::DefaultMimeTypes["wasm"] = "application/wasm"
+WEBrick::HTTPUtils::DefaultMimeTypes["wgsl"] = "text/plain; charset=utf-8"
+WEBrick::HTTPUtils::DefaultMimeTypes["js"] = "text/javascript; charset=utf-8"
+
 server.mount_proc("/__spwgl_mtime") do |_request, response|
   response["Content-Type"] = "application/json"
   timestamp = Dir.glob(File.join(dist, "**", "*")).select { |path| File.file?(path) }.map { |path| File.mtime(path).to_f }.max || 0.0
   response.body = JSON.generate({ mtime: timestamp, watch: watch })
 end
 
-def ruby_sources_mtime(root)
-  Dir.glob(File.join(root, "**", "*.rb"))
-     .reject { |path| path.include?("/node_modules/") || path.include?("/dist/") }
-     .select { |path| File.file?(path) }
-     .map { |path| File.mtime(path).to_f }
-     .max || 0.0
+def build_metadata(metadata_path)
+  return {} unless File.exist?(metadata_path)
+
+  JSON.parse(File.read(metadata_path))
+end
+
+def watch_sources(metadata_path)
+  metadata = build_metadata(metadata_path)
+  Array(metadata["dependencies"]).select { |path| File.file?(path) }
+end
+
+def source_mtime(paths)
+  paths.map { |path| File.mtime(path).to_f }.max || 0.0
 end
 
 if watch
   Thread.new do
-    source = nil
-    if File.exist?(metadata_path)
-      source = JSON.parse(File.read(metadata_path))["source"]
-    end
+    metadata = build_metadata(metadata_path)
+    source = metadata["source"]
     unless source && File.file?(source)
       warn "watch rebuild disabled: build metadata is missing a source file"
       next
     end
 
-    last_seen = ruby_sources_mtime(root)
+    sources = watch_sources(metadata_path)
+    last_seen = source_mtime(sources)
     loop do
       sleep 0.5
-      current = ruby_sources_mtime(root)
+      sources = watch_sources(metadata_path)
+      current = source_mtime(sources)
       next unless current > last_seen
 
       last_seen = current
       ok = system(File.join(root, "bin", "spwgl"), "build", source)
       warn "watch rebuild failed for #{source}" unless ok
-      last_seen = ruby_sources_mtime(root)
+      last_seen = source_mtime(watch_sources(metadata_path))
     end
   end
 end
@@ -65,6 +76,9 @@ end
 trap("INT") { server.shutdown }
 trap("TERM") { server.shutdown }
 
+metadata = build_metadata(metadata_path)
 puts "spwgl serving http://127.0.0.1:#{port}"
-puts "watch polling enabled" if watch
+puts "source: #{metadata['source']}" if metadata["source"]
+puts "dist: #{dist}"
+puts "watch: #{watch ? 'enabled' : 'disabled'}"
 server.start
