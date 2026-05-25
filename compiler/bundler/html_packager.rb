@@ -103,6 +103,8 @@ module Spwgl
               this.format = format;
               this.width = 800;
               this.height = 600;
+              this.depthTexture = null;
+              this.depthView = null;
               this.clearColor = [0, 0, 0, 1];
               this.rects = [];
               this.lines = [];
@@ -158,6 +160,17 @@ module Spwgl
               this.canvas.width = pixelWidth;
               this.canvas.height = pixelHeight;
               this.context.configure({ device: this.device, format: this.format, alphaMode: "premultiplied" });
+              this.createDepthTexture(pixelWidth, pixelHeight);
+            }
+
+            createDepthTexture(width, height) {
+              this.depthTexture?.destroy();
+              this.depthTexture = this.device.createTexture({
+                size: [width, height],
+                format: "depth24plus",
+                usage: GPUTextureUsage.RENDER_ATTACHMENT
+              });
+              this.depthView = this.depthTexture.createView();
             }
 
             beginFrame(color) {
@@ -351,7 +364,7 @@ module Spwgl
               window.__spwglFrameCount = (window.__spwglFrameCount || 0) + 1;
               window.__spwglLastDrawCount = this.rects.length + this.lines.length + this.circles.length + (this.cube ? 1 : 0);
               const encoder = this.device.createCommandEncoder();
-              const pass = encoder.beginRenderPass({
+              const passDescriptor = {
                 colorAttachments: [{
                   view: this.context.getCurrentTexture().createView(),
                   clearValue: {
@@ -363,7 +376,16 @@ module Spwgl
                   loadOp: "clear",
                   storeOp: "store"
                 }]
-              });
+              };
+              if (this.depthView) {
+                passDescriptor.depthStencilAttachment = {
+                  view: this.depthView,
+                  depthClearValue: 1.0,
+                  depthLoadOp: "clear",
+                  depthStoreOp: "store"
+                };
+              }
+              const pass = encoder.beginRenderPass(passDescriptor);
 
               const vertices = this.shapeVertices();
               if (vertices.length > 0) {
@@ -513,7 +535,12 @@ module Spwgl
                   entryPoint: "fs_main",
                   targets: [{ format: this.format }]
                 },
-                primitive: { topology: "triangle-list", cullMode: "back" }
+                primitive: { topology: "triangle-list", cullMode: "back" },
+                depthStencil: {
+                  format: "depth24plus",
+                  depthWriteEnabled: true,
+                  depthCompare: "less"
+                }
               });
             }
 

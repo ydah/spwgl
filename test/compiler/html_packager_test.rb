@@ -44,4 +44,16 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "devicePixelRatio"
     end
   end
+
+  def test_embedded_runtime_creates_depth_buffer_for_cube_pipeline
+    Dir.mktmpdir do |dir|
+      Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
+      runtime = File.read(File.join(dir, "spwgl-rt.js"))
+
+      assert_includes runtime, 'format: "depth24plus"'
+      assert_includes runtime, "createDepthTexture(pixelWidth, pixelHeight)"
+      assert_includes runtime, "depthStencilAttachment"
+      assert_includes runtime, 'depthCompare: "less"'
+    end
+  end
 end
