@@ -57,4 +57,16 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, 'depthCompare: "less"'
     end
   end
+
+  def test_embedded_runtime_exposes_input_state
+    Dir.mktmpdir do |dir|
+      Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
+      runtime = File.read(File.join(dir, "spwgl-rt.js"))
+
+      assert_includes runtime, "this.pressedKeys = new Set()"
+      assert_includes runtime, "keyPressed(code)"
+      assert_includes runtime, "mousePosition()"
+      assert_includes runtime, "this.pressedKeys.clear()"
+    end
+  end
 end

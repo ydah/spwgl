@@ -14,6 +14,9 @@ export interface SpwglRuntime {
   drawRect(x: number, y: number, w: number, h: number, color: string | Rgba): void;
   drawCircle(x: number, y: number, radius: number, color: string | Rgba): void;
   drawLine(x1: number, y1: number, x2: number, y2: number, width: number, color: string | Rgba): void;
+  key?(code: string): boolean;
+  keyPressed?(code: string): boolean;
+  mousePosition?(): { readonly x: number; readonly y: number };
   endFrame(): void;
 }
 

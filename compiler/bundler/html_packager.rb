@@ -114,6 +114,8 @@ module Spwgl
               this.cube = null;
               this.angle = 0;
               this.keys = new Set();
+              this.pressedKeys = new Set();
+              this.mouse = { x: 0, y: 0 };
               this.pong = null;
               this.sprites = [];
               this.particles = [];
@@ -138,8 +140,15 @@ module Spwgl
                 showOverlay(runtimeOverlay, event.error?.message || "WebGPU runtime error");
               });
               window.addEventListener("resize", () => this.resizeCanvas());
-              window.addEventListener("keydown", (event) => this.keys.add(event.code));
+              window.addEventListener("keydown", (event) => {
+                if (!this.keys.has(event.code)) this.pressedKeys.add(event.code);
+                this.keys.add(event.code);
+              });
               window.addEventListener("keyup", (event) => this.keys.delete(event.code));
+              window.addEventListener("pointermove", (event) => {
+                const rect = this.canvas.getBoundingClientRect();
+                this.mouse = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+              });
             }
 
             configure(config) {
@@ -236,6 +245,18 @@ module Spwgl
               gain.connect(this.audioContext.destination);
               osc.start();
               osc.stop(this.audioContext.currentTime + duration);
+            }
+
+            key(code) {
+              return this.keys.has(code);
+            }
+
+            keyPressed(code) {
+              return this.pressedKeys.has(code);
+            }
+
+            mousePosition() {
+              return { x: this.mouse.x, y: this.mouse.y };
             }
 
             drawCube(dt, phong) {
@@ -416,6 +437,7 @@ module Spwgl
               pass.end();
               this.device.queue.submit([encoder.finish()]);
               this.cube = null;
+              this.pressedKeys.clear();
             }
 
             createRectPipeline() {

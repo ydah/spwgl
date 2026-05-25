@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { GeneratedAppModule, Rgba, SpwglAppConfig, SpwglRuntime } from "./types";
+import { InputState } from "./input";
 
 const colors: Record<string, Rgba> = {
   red: [1, 0, 0, 1],
@@ -13,6 +14,7 @@ const MAX_DT = 0.05;
 
 class CanvasRuntime implements SpwglRuntime {
   private readonly context: CanvasRenderingContext2D;
+  private readonly input = new InputState();
   private width = 800;
   private height = 600;
 
@@ -20,6 +22,7 @@ class CanvasRuntime implements SpwglRuntime {
     const context = canvas.getContext("2d");
     if (!context) throw new Error("2D canvas context is unavailable");
     this.context = context;
+    this.input.attach(window);
     window.addEventListener("resize", () => this.resizeCanvas());
   }
 
@@ -59,7 +62,21 @@ class CanvasRuntime implements SpwglRuntime {
     this.context.stroke();
   }
 
-  endFrame(): void {}
+  key(code: string): boolean {
+    return this.input.keys.has(code);
+  }
+
+  keyPressed(code: string): boolean {
+    return this.input.pressed.has(code);
+  }
+
+  mousePosition(): { readonly x: number; readonly y: number } {
+    return { x: this.input.mouseX, y: this.input.mouseY };
+  }
+
+  endFrame(): void {
+    this.input.endFrame();
+  }
 
   private resizeCanvas(): void {
     const dpr = Math.max(1, window.devicePixelRatio || 1);
