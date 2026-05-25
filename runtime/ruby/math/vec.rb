@@ -31,6 +31,7 @@ module Spwgl
 
     def *(other)
       return Vec2.new(@x * other, @y * other) if MathSupport.scalar?(other)
+      raise TypeError, "Vec2 multiplication expects Numeric or Vec2" unless other.is_a?(Vec2)
 
       Vec2.new(@x * other.x, @y * other.y)
     end
@@ -94,6 +95,7 @@ module Spwgl
 
     def *(other)
       return Vec3.new(@x * other, @y * other, @z * other) if MathSupport.scalar?(other)
+      raise TypeError, "Vec3 multiplication expects Numeric or Vec3" unless other.is_a?(Vec3)
 
       Vec3.new(@x * other.x, @y * other.y, @z * other.z)
     end
@@ -173,6 +175,7 @@ module Spwgl
 
     def *(other)
       return Vec4.new(@x * other, @y * other, @z * other, @w * other) if MathSupport.scalar?(other)
+      raise TypeError, "Vec4 multiplication expects Numeric or Vec4" unless other.is_a?(Vec4)
 
       Vec4.new(@x * other.x, @y * other.y, @z * other.z, @w * other.w)
     end
@@ -221,4 +224,3 @@ end
 Vec2 = Spwgl::Vec2 unless Object.const_defined?(:Vec2)
 Vec3 = Spwgl::Vec3 unless Object.const_defined?(:Vec3)
 Vec4 = Spwgl::Vec4 unless Object.const_defined?(:Vec4)
-

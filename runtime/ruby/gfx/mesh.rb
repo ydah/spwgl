@@ -13,21 +13,47 @@ module Spwgl
     end
 
     def self.from_vertices(positions:, indices:, normals: [], uvs: [])
+      validate_vertices!(positions, indices, normals, uvs)
       new(positions: positions, indices: indices, normals: normals, uvs: uvs)
     end
 
     def self.cube
-      p = [
-        Vec3.new(-1.0, -1.0, -1.0), Vec3.new(1.0, -1.0, -1.0),
-        Vec3.new(1.0, 1.0, -1.0), Vec3.new(-1.0, 1.0, -1.0),
-        Vec3.new(-1.0, -1.0, 1.0), Vec3.new(1.0, -1.0, 1.0),
-        Vec3.new(1.0, 1.0, 1.0), Vec3.new(-1.0, 1.0, 1.0)
+      faces = [
+        [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], [0, 0, 1]],
+        [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1], [0, 0, -1]],
+        [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1], [0, 1, 0]],
+        [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1], [0, -1, 0]],
+        [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1], [1, 0, 0]],
+        [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1], [-1, 0, 0]]
       ]
-      i = [0, 1, 2, 2, 3, 0, 4, 6, 5, 6, 4, 7, 0, 4, 5, 5, 1, 0, 3, 2, 6, 6, 7, 3, 1, 5, 6, 6, 2, 1, 0, 3, 7, 7, 4, 0]
-      new(positions: p, indices: i)
+      uv = [Vec2.new(0.0, 0.0), Vec2.new(1.0, 0.0), Vec2.new(1.0, 1.0), Vec2.new(0.0, 1.0)]
+      positions = []
+      normals = []
+      uvs = []
+      indices = []
+
+      faces.each_with_index do |face, face_index|
+        normal = Vec3.new(*face[4])
+        base = face_index * 4
+        face[0...4].each_with_index do |position, index|
+          positions << Vec3.new(*position)
+          normals << normal
+          uvs << uv[index]
+        end
+        indices.concat([base, base + 1, base + 2, base, base + 2, base + 3])
+      end
+
+      new(positions: positions, indices: indices, normals: normals, uvs: uvs)
+    end
+
+    def self.validate_vertices!(positions, indices, normals, uvs)
+      raise ArgumentError, "positions must not be empty" if positions.empty?
+      raise ArgumentError, "indices length must be a multiple of 3" unless (indices.length % 3).zero?
+      raise ArgumentError, "indices reference missing positions" if indices.any? { |index| index.negative? || index >= positions.length }
+      raise ArgumentError, "normals length must match positions" unless normals.empty? || normals.length == positions.length
+      raise ArgumentError, "uvs length must match positions" unless uvs.empty? || uvs.length == positions.length
     end
   end
 end
 
 Mesh = Spwgl::Mesh unless Object.const_defined?(:Mesh)
-

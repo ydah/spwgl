@@ -31,10 +31,20 @@ module Spwgl
     def self.hex(value)
       hex = value.to_s.delete_prefix("#")
       raise ArgumentError, "hex color must be RRGGBB or RRGGBBAA" unless [6, 8].include?(hex.length)
+      raise ArgumentError, "hex color contains non-hex digits" unless /\A[0-9a-fA-F]+\z/.match?(hex)
 
       channels = hex.scan(/../).map { |part| part.to_i(16) / 255.0 }
       channels << 1.0 if channels.length == 3
       new(*channels)
+    end
+
+    def clamp
+      self.class.new(
+        [[@r, 0.0].max, 1.0].min,
+        [[@g, 0.0].max, 1.0].min,
+        [[@b, 0.0].max, 1.0].min,
+        [[@a, 0.0].max, 1.0].min
+      )
     end
 
     def self.white
@@ -76,4 +86,3 @@ module Spwgl
 end
 
 Color = Spwgl::Color unless Object.const_defined?(:Color)
-

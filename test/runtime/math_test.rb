@@ -48,5 +48,18 @@ class MathTest < Minitest::Test
     assert_in_delta 128.0 / 255.0, color.b, 0.000001
     assert_in_delta 1.0, color.a, 0.000001
   end
-end
 
+  def test_color_hex_rejects_non_hex_digits
+    error = assert_raises(ArgumentError) { Color.hex("#xx0080") }
+
+    assert_equal "hex color contains non-hex digits", error.message
+  end
+
+  def test_color_clamp
+    assert_equal [1.0, 0.0, 0.5, 1.0], Color.rgba(2.0, -1.0, 0.5, 4.0).clamp.to_a
+  end
+
+  def test_vec_multiplication_type_errors_are_clear
+    assert_equal "Vec3 multiplication expects Numeric or Vec3", assert_raises(TypeError) { Vec3.new(1, 2, 3) * "x" }.message
+  end
+end

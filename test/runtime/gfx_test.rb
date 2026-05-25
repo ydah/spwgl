@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT
+
+require_relative "../test_helper"
+require "spwgl"
+
+class GfxTest < Minitest::Test
+  def test_mesh_cube_includes_face_normals_and_uvs
+    cube = Mesh.cube
+
+    assert_equal 24, cube.positions.length
+    assert_equal 36, cube.indices.length
+    assert_equal cube.positions.length, cube.normals.length
+    assert_equal cube.positions.length, cube.uvs.length
+  end
+
+  def test_mesh_from_vertices_validates_index_and_attribute_lengths
+    positions = [Vec3.new(0, 0, 0), Vec3.new(1, 0, 0), Vec3.new(0, 1, 0)]
+
+    assert_raises(ArgumentError) do
+      Mesh.from_vertices(positions: positions, indices: [0, 1])
+    end
+
+    assert_raises(ArgumentError) do
+      Mesh.from_vertices(positions: positions, indices: [0, 1, 3])
+    end
+
+    assert_raises(ArgumentError) do
+      Mesh.from_vertices(positions: positions, indices: [0, 1, 2], normals: [Vec3.new(0, 0, 1)])
+    end
+  end
+
+  def test_app_frame_resets_canvas_commands_each_frame
+    app_class = Class.new(Spwgl::App) do
+      def draw
+        clear(Color.black)
+        Canvas2D.draw_rect(1, 2, 3, 4, color: Color.white)
+      end
+    end
+
+    app = app_class.new
+
+    assert_equal 2, app.frame(0.016).length
+    assert_equal 2, app.frame(0.016).length
+  ensure
+    Canvas2D.reset
+  end
+end
