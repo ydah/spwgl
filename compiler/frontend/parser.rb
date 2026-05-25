@@ -38,24 +38,28 @@ module Spwgl
       end
 
       def parse_graph(path)
-        seen = {}
-        queue = [Pathname(path).expand_path.to_s]
         programs = []
-
-        until queue.empty?
-          current = queue.shift
-          next if seen[current]
-
-          seen[current] = true
-          program = parse(current)
-          programs << program
-          queue.concat(program.required_paths.sort.reject { |required| seen[required] })
-        end
-
+        seen = {}
+        visit_graph(Pathname(path).expand_path.to_s, seen, [], programs)
         programs
       end
 
       private
+
+      def visit_graph(path, seen, stack, programs)
+        if stack.include?(path)
+          cycle = [*stack[stack.index(path)..], path].join(" -> ")
+          raise LoadError, "require_relative cycle detected: #{cycle}"
+        end
+        return if seen[path]
+
+        seen[path] = true
+        program = parse(path)
+        programs << program
+        program.required_paths.sort.each do |required|
+          visit_graph(required, seen, stack + [path], programs)
+        end
+      end
 
       def format_errors(path, errors)
         errors.map do |error|

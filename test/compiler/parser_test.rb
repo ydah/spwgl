@@ -36,4 +36,21 @@ class ParserTest < Minitest::Test
       assert_includes error.message, path
     end
   end
+
+  def test_parse_graph_reports_require_cycles
+    Dir.mktmpdir do |dir|
+      a = File.join(dir, "a.rb")
+      b = File.join(dir, "b.rb")
+      File.write(a, 'require_relative "b"')
+      File.write(b, 'require_relative "a"')
+
+      error = assert_raises(Spwgl::Frontend::Parser::LoadError) do
+        Spwgl::Frontend::Parser.parse_graph(a)
+      end
+
+      assert_includes error.message, "require_relative cycle detected"
+      assert_includes error.message, a
+      assert_includes error.message, b
+    end
+  end
 end
