@@ -9,6 +9,7 @@ require_relative "analyzer/type_inference"
 require_relative "analyzer/shader_linker"
 require_relative "codegen/wasm_backend"
 require_relative "codegen/wgsl_backend"
+require_relative "codegen/shader_manifest"
 require_relative "bundler/html_packager"
 
 module Spwgl
@@ -54,9 +55,10 @@ module Spwgl
 
       FileUtils.mkdir_p(dist_dir)
       File.write(File.join(dist_dir, "shaders.wgsl"), Codegen::WGSLBackend.generate(shaders))
+      shader_manifest_path = write_shader_manifest(dist_dir, shaders)
       artifact = Codegen::WasmBackend.new(root: @root).build(input, dist_dir)
       Bundler::HTMLPackager.new(root: @root).package(dist_dir: dist_dir, title: title_from(programs))
-      write_build_metadata(dist_dir, input, programs, artifact)
+      write_build_metadata(dist_dir, input, programs, artifact, shader_manifest_path)
 
       @stdout.puts "built #{input} -> #{dist_dir}/ (#{artifact.mode})"
       artifact.diagnostics.each { |message| @stdout.puts "note: #{message}" }
@@ -127,10 +129,17 @@ module Spwgl
       Frontend::Parser.parse_graph(input)
     end
 
-    def write_build_metadata(dist_dir, input, programs, artifact)
+    def write_shader_manifest(dist_dir, shaders)
+      path = File.join(dist_dir, "shader_manifest.json")
+      File.write(path, JSON.pretty_generate(Codegen::ShaderManifest.build(shaders)))
+      path
+    end
+
+    def write_build_metadata(dist_dir, input, programs, artifact, shader_manifest_path)
       metadata = {
         source: File.expand_path(input),
         dependencies: programs.map(&:path),
+        shader_manifest: shader_manifest_path,
         mode: artifact.mode,
         built_at: Time.now.to_f
       }
