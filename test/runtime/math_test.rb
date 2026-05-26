@@ -27,6 +27,20 @@ class MathTest < Minitest::Test
     assert_equal [3.0, 4.0, 5.0, 1.0], translated.to_a
   end
 
+  def test_mat4_rotation_convention
+    rotated = Mat4.rotation_z(Math::PI / 2.0) * Vec4.new(1.0, 0.0, 0.0, 1.0)
+
+    assert_array_in_delta [0.0, 1.0, 0.0, 1.0], rotated.to_a
+  end
+
+  def test_mat4_projection_and_view_convention
+    projected = Mat4.perspective(90.0, 1.0, 1.0, 10.0) * Vec4.new(0.0, 0.0, -5.0, 1.0)
+    viewed = Mat4.look_at(Vec3.new(0.0, 0.0, 5.0), Vec3.new(0.0, 0.0, 0.0)) * Vec4.new(0.0, 0.0, 0.0, 1.0)
+
+    assert_array_in_delta [0.0, 0.0, 35.0 / 9.0, 5.0], projected.to_a
+    assert_array_in_delta [0.0, 0.0, -5.0, 1.0], viewed.to_a
+  end
+
   def test_mat4_inverse
     matrix = Mat4.translation(Vec3.new(2.0, 3.0, 4.0))
     result = matrix.inverse * (matrix * Vec4.new(1.0, 2.0, 3.0, 1.0))
@@ -39,6 +53,13 @@ class MathTest < Minitest::Test
   def test_quat_to_mat4
     quat = Quat.from_axis_angle(Vec3.new(0.0, 1.0, 0.0), 0.0)
     assert_equal Mat4.identity.to_a, quat.to_mat4.to_a
+  end
+
+  def test_quat_slerp
+    halfway = Quat.slerp(Quat.identity, Quat.from_axis_angle(Vec3.new(0.0, 1.0, 0.0), Math::PI), 0.5)
+    rotated = halfway.to_mat4 * Vec4.new(0.0, 0.0, 1.0, 1.0)
+
+    assert_array_in_delta [1.0, 0.0, 0.0, 1.0], rotated.to_a
   end
 
   def test_color_hex
