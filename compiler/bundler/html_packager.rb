@@ -161,6 +161,7 @@ module Spwgl
               this.keys = new Set();
               this.pressedKeys = new Set();
               this.mouse = { x: 0, y: 0 };
+              this.touches = [];
               this.pong = null;
               this.sprites = [];
               this.particles = [];
@@ -196,6 +197,10 @@ module Spwgl
                 const rect = this.canvas.getBoundingClientRect();
                 this.mouse = { x: event.clientX - rect.left, y: event.clientY - rect.top };
               });
+              window.addEventListener("touchstart", (event) => this.updateTouchState(event));
+              window.addEventListener("touchmove", (event) => this.updateTouchState(event));
+              window.addEventListener("touchend", (event) => this.updateTouchState(event));
+              window.addEventListener("touchcancel", (event) => this.updateTouchState(event));
             }
 
             configure(config) {
@@ -468,6 +473,19 @@ module Spwgl
 
             mousePosition() {
               return { x: this.mouse.x, y: this.mouse.y };
+            }
+
+            touchPoints() {
+              return this.touches.map((touch) => ({ id: touch.id, x: touch.x, y: touch.y }));
+            }
+
+            updateTouchState(event) {
+              const rect = this.canvas.getBoundingClientRect();
+              this.touches = Array.from(event.touches).map((touch) => ({
+                id: touch.identifier,
+                x: touch.clientX - rect.left,
+                y: touch.clientY - rect.top
+              }));
             }
 
             drawCube(dt, phong) {

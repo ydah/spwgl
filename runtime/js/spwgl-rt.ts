@@ -76,6 +76,10 @@ class CanvasRuntime implements SpwglRuntime {
     return { x: this.input.mouseX, y: this.input.mouseY };
   }
 
+  touchPoints(): ReadonlyArray<{ readonly id: number; readonly x: number; readonly y: number }> {
+    return this.input.touches;
+  }
+
   loadAudio(url: string): Promise<number> {
     return this.audio.load(url);
   }

@@ -112,8 +112,12 @@ class HTMLPackagerTest < Minitest::Test
       runtime = File.read(File.join(dir, "spwgl-rt.js"))
 
       assert_includes runtime, "this.pressedKeys = new Set()"
+      assert_includes runtime, "this.touches = []"
       assert_includes runtime, "keyPressed(code)"
       assert_includes runtime, "mousePosition()"
+      assert_includes runtime, "touchPoints()"
+      assert_includes runtime, "updateTouchState(event)"
+      assert_includes runtime, 'window.addEventListener("touchstart"'
       assert_includes runtime, "this.pressedKeys.clear()"
     end
   end
