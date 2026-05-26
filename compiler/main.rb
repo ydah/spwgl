@@ -123,10 +123,43 @@ module Spwgl
     end
 
     def parse(args)
+      return parse_shaders(args[1] || "app.rb") if args.first == "--shaders"
+
       input = args.first || "app.rb"
       program = Frontend::Parser.parse(input)
       @stdout.puts program.prism.inspect
       0
+    end
+
+    def parse_shaders(input)
+      programs = parse_graph(input)
+      shaders = programs.flat_map { |parsed| Frontend::ShaderExtractor.extract(parsed).shaders }
+      @stdout.puts JSON.pretty_generate({ shaders: shaders.map { |shader| shader_debug_payload(shader) } })
+      0
+    end
+
+    def shader_debug_payload(shader)
+      ssl_errors = Analyzer::SSLValidator.validate(shader)
+      type_result = ssl_errors.empty? ? Analyzer::TypeInference.infer_shader(shader) : nil
+      errors = [*ssl_errors, *(type_result&.errors || [])]
+      {
+        class_name: shader.class_name,
+        stage: shader.stage,
+        source: shader.source_path,
+        inputs: shader.inputs.map { |decl| declaration_payload(decl) },
+        outputs: shader.outputs.map { |decl| declaration_payload(decl) },
+        uniforms: shader.uniforms.map { |decl| declaration_payload(decl) },
+        methods: shader.methods.map { |method| method.name.to_s },
+        errors: errors.map(&:message)
+      }
+    end
+
+    def declaration_payload(decl)
+      {
+        name: decl.name&.to_s,
+        type: decl.type,
+        method: decl.method_name.to_s
+      }
     end
 
     def title_from(programs)

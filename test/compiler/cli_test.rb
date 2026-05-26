@@ -66,6 +66,36 @@ class CLITest < Minitest::Test
     end
   end
 
+  def test_parse_shaders_outputs_shader_debug_json
+    Dir.mktmpdir do |dir|
+      shader = File.join(dir, "shader.rb")
+      File.write(shader, <<~RUBY)
+        class DemoFS < Spwgl::FragmentShader
+          fs_in :uv, Vec2
+          fs_out :color, Color
+
+          def main
+            color = Color.rgba(uv.x, uv.y, 0.0, 1.0)
+          end
+        end
+      RUBY
+      stdout = StringIO.new
+      stderr = StringIO.new
+
+      status = Spwgl::CLI.new(["parse", "--shaders", shader], stdout: stdout, stderr: stderr).run
+      payload = JSON.parse(stdout.string)
+      shader_payload = payload.fetch("shaders").first
+
+      assert_equal 0, status, stderr.string
+      assert_equal "DemoFS", shader_payload.fetch("class_name")
+      assert_equal "fragment", shader_payload.fetch("stage")
+      assert_equal [{ "name" => "uv", "type" => "Vec2", "method" => "fs_in" }], shader_payload.fetch("inputs")
+      assert_equal [{ "name" => "color", "type" => "Color", "method" => "fs_out" }], shader_payload.fetch("outputs")
+      assert_equal ["main"], shader_payload.fetch("methods")
+      assert_empty shader_payload.fetch("errors")
+    end
+  end
+
   private
 
   def without_emcc
