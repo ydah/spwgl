@@ -425,6 +425,18 @@ class WGSLBackendTest < Minitest::Test
     assert_includes error.message, "unsupported expression ArrayNode"
   end
 
+  def test_rejects_shader_without_main_before_generating_wgsl
+    error = assert_raises(Spwgl::Codegen::WGSLBackend::UnsupportedExpressionError) do
+      compile(<<~RUBY)
+        class BadFS < Spwgl::FragmentShader
+          fs_out :color, Color
+        end
+      RUBY
+    end
+
+    assert_includes error.message, "shader BadFS must define main"
+  end
+
   private
 
   def compile(source)

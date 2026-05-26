@@ -22,6 +22,7 @@ module Spwgl
 
       def generate_shader(shader)
         @shader = shader
+        validate_shader_shape!(shader)
         @type_result = @type_results.fetch(shader) { Analyzer::TypeInference.infer_shader(shader) }
         raise UnsupportedExpressionError, @type_result.errors.map(&:to_s).join("\n") unless @type_result.errors.empty?
 
@@ -33,6 +34,10 @@ module Spwgl
         pieces << generate_helper_functions(shader)
         pieces << generate_entry(shader)
         pieces.compact.reject(&:empty?).join("\n")
+      end
+
+      def validate_shader_shape!(shader)
+        raise UnsupportedExpressionError, "shader #{shader.class_name} must define main" unless shader.methods.any? { |method| method.name == :main }
       end
 
       def generate_helper_functions(shader)
