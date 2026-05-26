@@ -1,13 +1,33 @@
 // SPDX-License-Identifier: MIT
 
 export type Rgba = readonly [number, number, number, number];
+export type Vec2Tuple = readonly [number, number];
+export type Vec3Tuple = readonly [number, number, number];
+export type UniformValue = number | string | boolean | readonly number[];
 export type SpwglAppKind = "quad" | "cube" | "phong" | "pong" | "sprites" | "particles" | "post" | "voxels" | "console";
+
+export interface SpwglMeshConfig {
+  readonly kind?: "cube" | "custom";
+  readonly positions?: readonly Vec3Tuple[];
+  readonly indices?: readonly number[];
+  readonly normals?: readonly Vec3Tuple[];
+  readonly uvs?: readonly Vec2Tuple[];
+}
+
+export interface SpwglMaterialConfig {
+  readonly vertex?: string;
+  readonly fragment?: string;
+  readonly fragment_raw?: string;
+  readonly uniforms?: Readonly<Record<string, UniformValue>>;
+}
 
 export interface SpwglAppConfig {
   readonly title?: string;
   readonly width?: number;
   readonly height?: number;
   readonly kind?: SpwglAppKind;
+  readonly meshes?: readonly SpwglMeshConfig[];
+  readonly materials?: readonly SpwglMaterialConfig[];
 }
 
 export interface SpwglRuntime {
