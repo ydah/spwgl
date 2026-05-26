@@ -8,7 +8,16 @@ require_relative "graphics_app_compiler"
 
 module Spwgl
   module Codegen
-    BuildArtifact = Struct.new(:mode, :app_js, :app_wasm, :diagnostics, keyword_init: true)
+    BuildArtifact = Struct.new(
+      :mode,
+      :app_js,
+      :app_wasm,
+      :diagnostics,
+      :shader_path,
+      :shader_manifest_path,
+      :warnings,
+      keyword_init: true
+    )
 
     class WasmBackend
       def initialize(root: Dir.pwd)

@@ -56,9 +56,11 @@ module Spwgl
       return 1 unless validation.errors.empty?
 
       FileUtils.mkdir_p(dist_dir)
-      File.write(File.join(dist_dir, "shaders.wgsl"), Codegen::WGSLBackend.generate(shaders, type_results: validation.type_results))
+      shader_path = File.join(dist_dir, "shaders.wgsl")
+      File.write(shader_path, Codegen::WGSLBackend.generate(shaders, type_results: validation.type_results))
       shader_manifest_path = write_shader_manifest(dist_dir, shaders)
       artifact = Codegen::WasmBackend.new(root: @root).build(input, dist_dir)
+      annotate_artifact(artifact, shader_path, shader_manifest_path)
       Bundler::HTMLPackager.new(root: @root).package(dist_dir: dist_dir, title: title_from(programs))
       write_build_metadata(dist_dir, input, programs, artifact, shader_manifest_path)
 
@@ -99,6 +101,12 @@ module Spwgl
       errors.concat(Analyzer::ShaderLinker.validate(shaders)) if errors.empty?
       errors.each { |error| @stderr.puts error.to_s }
       ShaderValidation.new(errors: errors, type_results: type_results)
+    end
+
+    def annotate_artifact(artifact, shader_path, shader_manifest_path)
+      artifact.shader_path = shader_path
+      artifact.shader_manifest_path = shader_manifest_path
+      artifact.warnings = artifact.diagnostics
     end
 
     def serve(args)
@@ -143,8 +151,12 @@ module Spwgl
       metadata = {
         source: File.expand_path(input),
         dependencies: programs.map(&:path),
-        shader_manifest: shader_manifest_path,
+        shader: artifact.shader_path,
+        shader_manifest: artifact.shader_manifest_path || shader_manifest_path,
+        app_js: artifact.app_js,
+        app_wasm: artifact.app_wasm,
         mode: artifact.mode,
+        warnings: artifact.warnings || artifact.diagnostics,
         built_at: Time.now.to_f
       }
       File.write(File.join(dist_dir, "spwgl-build.json"), JSON.pretty_generate(metadata))

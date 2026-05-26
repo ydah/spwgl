@@ -30,7 +30,11 @@ class CLITest < Minitest::Test
       metadata = JSON.parse(File.read(File.join(dist, "spwgl-build.json")))
       assert_equal File.expand_path(app), metadata.fetch("source")
       assert_includes metadata.fetch("dependencies"), File.expand_path(dep)
+      assert_equal File.join(dist, "shaders.wgsl"), metadata.fetch("shader")
       assert_equal File.join(dist, "shader_manifest.json"), metadata.fetch("shader_manifest")
+      assert_equal File.join(dist, "app.js"), metadata.fetch("app_js")
+      assert_nil metadata.fetch("app_wasm")
+      assert_kind_of Array, metadata.fetch("warnings")
       assert_path_exists File.join(dist, "shader_manifest.json")
       assert_includes stdout.string, "0 errors"
     end
