@@ -260,8 +260,14 @@ module Spwgl
         right_node = node.arguments.arguments.first
         left_type = expression_type(node.receiver)
         right_type = expression_type(right_node)
-        left = generate_operator_operand(node.receiver, right_type)
-        right = generate_operator_operand(right_node, left_type)
+        result_type = Analyzer::Builtins.operator_result(left_type, node.name, right_type)
+        if result_type == "Float"
+          left = generate_float_expression(node.receiver)
+          right = generate_float_expression(right_node)
+        else
+          left = generate_operator_operand(node.receiver, right_type)
+          right = generate_operator_operand(right_node, left_type)
+        end
         "(#{left} #{node.name} #{right})"
       end
 
@@ -463,6 +469,7 @@ module Spwgl
       def generate_float_expression(node)
         return "#{node.value}.0" if node.is_a?(Prism::IntegerNode)
         return "f32(#{wgsl_ident(node.name)})" if int_local_read?(node)
+        return "f32(#{generate_expression(node)})" if expression_type(node) == "Int"
 
         generate_expression(node)
       end
@@ -478,7 +485,15 @@ module Spwgl
         when Prism::ConstantReadNode
           node.name.to_s
         when Prism::CallNode
-          @type_result.locals[node.name.to_sym] if node.receiver.nil? && (node.arguments.nil? || node.arguments.arguments.empty?)
+          return @type_result.locals[node.name.to_sym] if node.receiver.nil? && (node.arguments.nil? || node.arguments.arguments.empty?)
+          if %i[+ - * /].include?(node.name)
+            return Analyzer::Builtins.operator_result(
+              expression_type(node.receiver),
+              node.name,
+              expression_type(node.arguments&.arguments&.first)
+            )
+          end
+          "Float" if node.name == :**
         end
       end
 
