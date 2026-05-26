@@ -307,7 +307,8 @@ module Spwgl
       end
 
       def infer_unary_builtin(node, types)
-        return types.first if types.length == 1 && (numeric?(types.first) || vector?(types.first))
+        return builtin_numeric_result(types.first) if types.length == 1 && numeric?(types.first)
+        return types.first if types.length == 1 && vector?(types.first)
 
         unknown(node, "#{node.name} expects one numeric or vector argument")
       end
@@ -326,7 +327,13 @@ module Spwgl
       end
 
       def infer_fixed_arity_builtin(node, types, arity)
-        return types.first if types.length == arity && types.all? { |type| compatible?(types.first, type) }
+        if types.length == arity && types.all? { |type| numeric?(type) }
+          return "Float"
+        end
+
+        if types.length == arity && vector?(types.first) && types.all? { |type| compatible?(types.first, type) }
+          return types.first
+        end
 
         unknown(node, "#{node.name} expects #{arity} compatible arguments")
       end
@@ -374,6 +381,12 @@ module Spwgl
 
       def numeric?(type)
         %w[Float Int].include?(type)
+      end
+
+      def builtin_numeric_result(type)
+        return "Float" if numeric?(type)
+
+        nil
       end
 
       def comparable?(left, right)

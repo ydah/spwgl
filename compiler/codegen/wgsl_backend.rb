@@ -231,7 +231,11 @@ module Spwgl
       end
 
       def generate_builtin_function(node)
-        args = (node.arguments&.arguments || []).map { |arg| generate_expression(arg) }
+        args = if float_builtin_function?(node.name)
+                 float_args(node)
+               else
+                 (node.arguments&.arguments || []).map { |arg| generate_expression(arg) }
+               end
         "#{node.name}(#{args.join(', ')})"
       end
 
@@ -448,6 +452,10 @@ module Spwgl
 
       def builtin_function?(name)
         %i[sin cos tan abs floor ceil length distance reflect clamp mix smoothstep].include?(name)
+      end
+
+      def float_builtin_function?(name)
+        %i[sin cos tan abs floor ceil clamp mix smoothstep].include?(name)
       end
 
       def walk(node, &block)

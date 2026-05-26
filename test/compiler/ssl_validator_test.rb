@@ -259,6 +259,22 @@ class SSLValidatorTest < Minitest::Test
     assert_includes messages, "operator ** expects one argument"
   end
 
+  def test_float_builtins_reject_bool_arguments
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          value = clamp(true, false, true)
+          color = Color.rgb(0.0, 0.0, 0.0)
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::TypeInference.infer_shader(shader).errors.map(&:message)
+    assert_includes messages, "clamp expects 3 compatible arguments"
+  end
+
   def test_allows_color_hex_literals
     shader = extract_shader(<<~RUBY)
       class GoodFS < Spwgl::FragmentShader

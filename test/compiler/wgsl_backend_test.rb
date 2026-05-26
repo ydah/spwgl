@@ -268,17 +268,19 @@ class WGSLBackendTest < Minitest::Test
 
         def main
           count = 1
+          wave = sin(count)
           hi = Float.max(count, time)
           lo = Float.min(0, time)
-          clipped = Float.clamp(count, 0, 2.0)
+          clipped = clamp(1.0, 0, 2)
           color = Color.rgb(hi, lo, clipped)
         end
       end
     RUBY
 
+    assert_includes wgsl, "let wave = sin(f32(count));"
     assert_includes wgsl, "let hi = max(f32(count), float_builtin_promotion_fs_uniforms.time);"
     assert_includes wgsl, "let lo = min(0.0, float_builtin_promotion_fs_uniforms.time);"
-    assert_includes wgsl, "let clipped = clamp(f32(count), 0.0, 2.0);"
+    assert_includes wgsl, "let clipped = clamp(1.0, 0.0, 2.0);"
   end
 
   def test_generates_multiple_fragment_outputs
