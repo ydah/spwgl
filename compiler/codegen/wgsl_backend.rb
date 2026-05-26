@@ -38,6 +38,19 @@ module Spwgl
 
       def validate_shader_shape!(shader)
         raise UnsupportedExpressionError, "shader #{shader.class_name} must define main" unless shader.methods.any? { |method| method.name == :main }
+
+        shader_declarations(shader).each do |decl|
+          unless decl.name && decl.type
+            raise UnsupportedExpressionError, "#{decl.method_name} declaration must have symbol name and type"
+          end
+          unless Analyzer::Builtins::TYPE_TABLE.key?(decl.type)
+            raise UnsupportedExpressionError, "unknown shader type #{decl.type}"
+          end
+        end
+      end
+
+      def shader_declarations(shader)
+        shader.inputs + shader.outputs + shader.uniforms
       end
 
       def generate_helper_functions(shader)

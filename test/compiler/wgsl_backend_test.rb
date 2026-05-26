@@ -437,6 +437,38 @@ class WGSLBackendTest < Minitest::Test
     assert_includes error.message, "shader BadFS must define main"
   end
 
+  def test_rejects_malformed_declarations_before_generating_wgsl
+    error = assert_raises(Spwgl::Codegen::WGSLBackend::UnsupportedExpressionError) do
+      compile(<<~RUBY)
+        class BadFS < Spwgl::FragmentShader
+          fs_out "color", Color
+
+          def main
+            color = Color.rgb(1.0, 0.0, 0.0)
+          end
+        end
+      RUBY
+    end
+
+    assert_includes error.message, "fs_out declaration must have symbol name and type"
+  end
+
+  def test_rejects_unknown_declaration_types_before_generating_wgsl
+    error = assert_raises(Spwgl::Codegen::WGSLBackend::UnsupportedExpressionError) do
+      compile(<<~RUBY)
+        class BadFS < Spwgl::FragmentShader
+          fs_out :color, MissingType
+
+          def main
+            color = Color.rgb(1.0, 0.0, 0.0)
+          end
+        end
+      RUBY
+    end
+
+    assert_includes error.message, "unknown shader type MissingType"
+  end
+
   private
 
   def compile(source)
