@@ -123,4 +123,10 @@ class MathTest < Minitest::Test
     assert_equal "Vec3 multiplication expects Numeric or Vec3", assert_raises(TypeError) { Vec3.new(1, 2, 3) * "x" }.message
     assert_equal "Vec4 multiplication expects Numeric or Vec4", assert_raises(TypeError) { Vec4.new(1, 2, 3, 4) * "x" }.message
   end
+
+  def test_vec_division_type_errors_are_clear
+    assert_equal "Vec2 division expects Numeric", assert_raises(TypeError) { Vec2.new(1, 2) / "x" }.message
+    assert_equal "Vec3 division expects Numeric", assert_raises(TypeError) { Vec3.new(1, 2, 3) / "x" }.message
+    assert_equal "Vec4 division expects Numeric", assert_raises(TypeError) { Vec4.new(1, 2, 3, 4) / "x" }.message
+  end
 end

@@ -37,6 +37,8 @@ module Spwgl
     end
 
     def /(scalar)
+      raise TypeError, "Vec2 division expects Numeric" unless MathSupport.scalar?(scalar)
+
       Vec2.new(@x / scalar, @y / scalar)
     end
 
@@ -101,6 +103,8 @@ module Spwgl
     end
 
     def /(scalar)
+      raise TypeError, "Vec3 division expects Numeric" unless MathSupport.scalar?(scalar)
+
       Vec3.new(@x / scalar, @y / scalar, @z / scalar)
     end
 
@@ -181,6 +185,8 @@ module Spwgl
     end
 
     def /(scalar)
+      raise TypeError, "Vec4 division expects Numeric" unless MathSupport.scalar?(scalar)
+
       Vec4.new(@x / scalar, @y / scalar, @z / scalar, @w / scalar)
     end
 
