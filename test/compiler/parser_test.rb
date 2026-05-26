@@ -67,4 +67,19 @@ class ParserTest < Minitest::Test
       assert_includes error.message, "file not found"
     end
   end
+
+  def test_parse_graph_resolves_parent_directory_requires
+    Dir.mktmpdir do |dir|
+      nested = File.join(dir, "nested")
+      Dir.mkdir(nested)
+      shared = File.join(dir, "shared.rb")
+      entry = File.join(nested, "entry.rb")
+      File.write(shared, "class Shared; end\n")
+      File.write(entry, 'require_relative "../shared"')
+
+      paths = Spwgl::Frontend::Parser.parse_graph(entry).map(&:path)
+
+      assert_equal [entry, shared], paths
+    end
+  end
 end
