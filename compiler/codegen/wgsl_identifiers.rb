@@ -41,7 +41,7 @@ module Spwgl
       end
 
       def underscore(name)
-        name.gsub(/::/, "_")
+        name.gsub(/::/, "_ns_")
             .gsub(/([A-Z]+)([A-Z][a-z])/, "\\1_\\2")
             .gsub(/([a-z\d])([A-Z])/, "\\1_\\2")
             .downcase
