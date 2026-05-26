@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 require_relative "../frontend/parser"
+require_relative "../frontend/shader_extractor"
 
 module Spwgl
   module Codegen
@@ -34,6 +35,7 @@ module Spwgl
         programs = Frontend::Parser.parse_graph(input_path)
         @node_source_paths = {}
         programs.each { |program| index_source_paths(program) }
+        @shader_stages = shader_stages(programs)
         run_call = find_run_call(programs)
         raise NotGraphicsApp, "Spwgl.run not found" unless run_call
 
@@ -312,7 +314,7 @@ module Spwgl
       def material_from_call(node)
         args = argument_nodes(node)
         location = node.location
-        GraphicsMaterial.new(
+        material = GraphicsMaterial.new(
           vertex: constant_name(keyword_value_from_args(args, :vertex)),
           fragment: constant_name(keyword_value_from_args(args, :fragment)),
           fragment_raw: string_value(keyword_value_from_args(args, :fragment_raw)),
@@ -321,6 +323,9 @@ module Spwgl
           column: location.start_column,
           source_path: @node_source_paths[node.object_id]
         )
+        validate_material_shader_stage(node, :vertex, material.vertex, :vertex)
+        validate_material_shader_stage(node, :fragment, material.fragment, :fragment) if material.fragment
+        material
       end
 
       def find_method(class_node, name)
@@ -540,6 +545,21 @@ module Spwgl
 
       def index_source_paths(program)
         walk(program.prism) { |node| @node_source_paths[node.object_id] = program.path }
+      end
+
+      def shader_stages(programs)
+        programs.each_with_object({}) do |program, stages|
+          Frontend::ShaderExtractor.extract(program).shaders.each do |shader|
+            stages[shader.class_name] = shader.stage
+          end
+        end
+      end
+
+      def validate_material_shader_stage(node, role, class_name, expected)
+        stage = @shader_stages[class_name]
+        return unless stage && stage != expected
+
+        add_diagnostic(node, "Material #{role} shader must reference a #{expected} shader")
       end
     end
   end

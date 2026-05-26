@@ -74,6 +74,38 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_equal "fn fs_main() {}", plan.materials.first.fragment_raw
   end
 
+  def test_reports_material_shader_stage_mismatches
+    plan = compile(<<~RUBY)
+      class WrongVertex < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          color = Color.rgba(1.0, 1.0, 1.0, 1.0)
+        end
+      end
+
+      class WrongFragment < Spwgl::VertexShader
+        vs_in :position, Vec3
+
+        def main
+          gl_position = Vec4.new(position, 1.0)
+        end
+      end
+
+      class Demo < Spwgl::App
+        def setup
+          @material = Material.new(vertex: WrongVertex, fragment: WrongFragment)
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    messages = plan.diagnostics.map(&:message)
+    assert_includes messages, "Material vertex shader must reference a vertex shader"
+    assert_includes messages, "Material fragment shader must reference a fragment shader"
+  end
+
   def test_reports_unsupported_material_uniforms
     plan = compile(<<~RUBY)
       class Demo < Spwgl::App
