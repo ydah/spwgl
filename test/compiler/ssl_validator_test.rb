@@ -178,6 +178,49 @@ class SSLValidatorTest < Minitest::Test
     assert_includes messages, "Texture2D#sample expects one Vec2 argument"
   end
 
+  def test_vector_instance_methods_validate_arity_and_argument_types
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_in :normal, Vec3
+        fs_in :uv, Vec2
+        fs_out :color, Color
+
+        def main
+          normalized = normal.normalize(1.0)
+          lit = normal.dot()
+          tangent = normal.cross(uv)
+          color = Color.rgb(0.0, 0.0, 0.0)
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::TypeInference.infer_shader(shader).errors.map(&:message)
+    assert_includes messages, "Vec3#normalize expects no arguments"
+    assert_includes messages, "Vec3#dot expects one Vec3 argument"
+    assert_includes messages, "Vec3#cross expects one Vec3 argument"
+  end
+
+  def test_shader_helper_methods_reject_multiple_signatures
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          a = adjust(1.0)
+          b = adjust(Vec3.new(1.0, 0.0, 0.0))
+          color = Color.rgba(a, 0.0, 0.0, 1.0)
+        end
+
+        def adjust(value)
+          value
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::TypeInference.infer_shader(shader).errors.map(&:message)
+    assert_includes messages, "shader method adjust called with multiple signatures"
+  end
+
   def test_allows_color_hex_literals
     shader = extract_shader(<<~RUBY)
       class GoodFS < Spwgl::FragmentShader

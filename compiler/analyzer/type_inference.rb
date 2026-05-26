@@ -158,9 +158,24 @@ module Spwgl
       end
 
       def infer_instance_call(node, receiver_type, argument_types)
-        return receiver_type if node.name == :normalize && vector?(receiver_type)
-        return "Float" if node.name == :dot && vector?(receiver_type) && argument_types.first == receiver_type
-        return "Vec3" if node.name == :cross && receiver_type == "Vec3" && argument_types.first == "Vec3"
+        if node.name == :normalize && vector?(receiver_type)
+          return receiver_type if argument_types.empty?
+
+          return unknown(node, "#{receiver_type}#normalize expects no arguments")
+        end
+
+        if node.name == :dot && vector?(receiver_type)
+          return "Float" if argument_types.length == 1 && argument_types.first == receiver_type
+
+          return unknown(node, "#{receiver_type}#dot expects one #{receiver_type} argument")
+        end
+
+        if node.name == :cross && receiver_type == "Vec3"
+          return "Vec3" if argument_types.length == 1 && argument_types.first == "Vec3"
+
+          return unknown(node, "Vec3#cross expects one Vec3 argument")
+        end
+
         if swizzle?(node.name)
           type = swizzle_type(receiver_type, node.name)
           return type if type
