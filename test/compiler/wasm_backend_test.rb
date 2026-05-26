@@ -105,6 +105,29 @@ class WasmBackendTest < Minitest::Test
     end
   end
 
+  def test_graphics_diagnostics_include_source_path
+    Dir.mktmpdir do |dir|
+      demo = File.join(dir, "demo.rb")
+      input = File.join(dir, "app.rb")
+      dist = File.join(dir, "dist")
+      File.write(demo, <<~RUBY)
+        class Demo < Spwgl::App
+          def draw
+            Canvas2D.draw_triangle(1, 2, 3, 4, 5, 6, color: Color.blue)
+          end
+        end
+      RUBY
+      File.write(input, <<~RUBY)
+        require_relative "demo"
+        Spwgl.run(Demo)
+      RUBY
+
+      artifact = NoToolchainBackend.new(root: dir).build(input, dist)
+
+      assert artifact.diagnostics.any? { |message| message.include?("graphics warning: #{demo}:3:") }
+    end
+  end
+
   def test_graphics_build_falls_back_when_emcc_is_not_executable
     Dir.mktmpdir do |dir|
       fake_emcc = File.join(dir, "emcc")

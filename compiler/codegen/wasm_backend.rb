@@ -317,7 +317,10 @@ module Spwgl
       end
 
       def graphics_diagnostics(metadata)
-        metadata.diagnostics.map { |diagnostic| "graphics warning: #{diagnostic.line}:#{diagnostic.column}: #{diagnostic.message}" }
+        metadata.diagnostics.map do |diagnostic|
+          location = [diagnostic.source_path, diagnostic.line, diagnostic.column].compact.join(":")
+          "graphics warning: #{location}: #{diagnostic.message}"
+        end
       end
 
       def run_command(command)
