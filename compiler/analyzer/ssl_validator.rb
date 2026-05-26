@@ -99,6 +99,7 @@ module Spwgl
           add_error(node, "nested class definitions are not allowed in shader code") if node_class == "Prism::ClassNode"
           validate_call(node, method.name) if node.is_a?(Prism::CallNode)
           validate_return(node) if node.is_a?(Prism::ReturnNode)
+          assigned_outputs << @shader.outputs.first.name.to_sym if method.name == :main && direct_fragment_return?(node)
           validate_local_write(node, assigned_outputs) if node.is_a?(Prism::LocalVariableWriteNode)
         end
 
@@ -123,6 +124,10 @@ module Spwgl
       def validate_return(node)
         args = node.arguments&.arguments || []
         add_error(node, "shader return must have exactly one value") unless args.length == 1
+      end
+
+      def direct_fragment_return?(node)
+        node.is_a?(Prism::ReturnNode) && @shader.stage == :fragment && @shader.outputs.length == 1
       end
 
       def validate_method_parameters(method)

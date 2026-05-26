@@ -25,6 +25,21 @@ class WGSLBackendTest < Minitest::Test
     assert_includes wgsl, "return vec4<f32>(1.0, 0.0, 0.0, 1.0);"
   end
 
+  def test_generates_single_fragment_output_return
+    wgsl = compile(<<~RUBY)
+      class ReturnFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          return Color.rgb(1.0, 0.0, 0.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "return vec4<f32>(1.0, 0.0, 0.0, 1.0);"
+    refute_includes wgsl, "shader output color is never assigned"
+  end
+
   def test_generates_vertex_shader_with_position
     wgsl = compile(<<~RUBY)
       class QuadVS < Spwgl::VertexShader

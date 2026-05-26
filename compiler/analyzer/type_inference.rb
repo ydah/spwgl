@@ -308,7 +308,17 @@ module Spwgl
         args = node.arguments&.arguments || []
         return nil if args.empty?
 
-        infer_expression(args.first)
+        type = infer_expression(args.first)
+        validate_main_return_type(node, type) if @infer_stack.empty?
+        type
+      end
+
+      def validate_main_return_type(node, type)
+        return unless @shader.stage == :fragment && @shader.outputs.length == 1
+        return if type.nil?
+
+        expected = @shader.outputs.first.type
+        add_error(node, "cannot return #{type} from main (expected #{expected})") unless compatible?(expected, type)
       end
 
       def infer_builtin_function(node)

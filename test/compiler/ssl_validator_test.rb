@@ -52,6 +52,37 @@ class SSLValidatorTest < Minitest::Test
     assert_empty Spwgl::Analyzer::TypeInference.infer_shader(shader).errors
   end
 
+  def test_accepts_single_fragment_output_return
+    shader = extract_shader(<<~RUBY)
+      class GoodFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          return Color.rgb(1.0, 0.0, 0.0)
+        end
+      end
+    RUBY
+
+    assert_empty Spwgl::Analyzer::SSLValidator.validate(shader)
+    assert_empty Spwgl::Analyzer::TypeInference.infer_shader(shader).errors
+  end
+
+  def test_rejects_single_fragment_output_return_type_mismatch
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          return Vec2.new(1.0, 0.0)
+        end
+      end
+    RUBY
+
+    assert_empty Spwgl::Analyzer::SSLValidator.validate(shader)
+    messages = Spwgl::Analyzer::TypeInference.infer_shader(shader).errors.map(&:message)
+    assert_includes messages, "cannot return Vec2 from main (expected Color)"
+  end
+
   def test_infers_user_shader_function_from_call_site
     shader = extract_shader(<<~RUBY)
       class GoodFS < Spwgl::FragmentShader
