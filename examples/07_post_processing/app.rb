@@ -8,5 +8,4 @@ class PostProcessing < Spwgl::App
   end
 end
 
-Spwgl.run(PostProcessing, width: 960, height: 540, title: "Post Processing")
-
+Spwgl.run(PostProcessing, width: 960, height: 540, title: "Post Processing", kind: "post")

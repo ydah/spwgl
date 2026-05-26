@@ -8,5 +8,4 @@ class Pong < Spwgl::App
   end
 end
 
-Spwgl.run(Pong, width: 900, height: 540, title: "Pong")
-
+Spwgl.run(Pong, width: 900, height: 540, title: "Pong", kind: "pong")

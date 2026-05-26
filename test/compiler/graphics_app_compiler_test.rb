@@ -246,7 +246,7 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_includes plan.diagnostics.map(&:message), "Spwgl.run kind must be a literal string"
   end
 
-  def test_explicit_run_kind_overrides_path_and_class_fallback
+  def test_explicit_run_kind_sets_runtime_kind
     plan = compile(<<~RUBY)
       class Demo < Spwgl::App
       end
@@ -255,6 +255,24 @@ class GraphicsAppCompilerTest < Minitest::Test
     RUBY
 
     assert_equal "sprites", plan.kind
+  end
+
+  def test_class_name_and_path_do_not_select_runtime_kind
+    Dir.mktmpdir do |dir|
+      path_dir = File.join(dir, "03_2d_pong")
+      Dir.mkdir(path_dir)
+      app = File.join(path_dir, "app.rb")
+      File.write(app, <<~RUBY)
+        class SpritePong < Spwgl::App
+        end
+
+        Spwgl.run(SpritePong)
+      RUBY
+
+      plan = Spwgl::Codegen::GraphicsAppCompiler.compile(app)
+
+      assert_equal "quad", plan.kind
+    end
   end
 
   def test_reports_unknown_run_kind_and_uses_fallback

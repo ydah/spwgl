@@ -228,18 +228,9 @@ module Spwgl
         end
       end
 
-      def app_kind(app_class, input_path, materials, meshes)
+      def app_kind(_app_class, _input_path, materials, meshes)
         explicit = setup_kind(meshes, materials)
         return explicit if explicit
-
-        class_name = app_class ? const_path(app_class.constant_path) : ""
-        path = input_path.tr("\\", "/")
-        return "pong" if path.include?("03_2d_pong") || class_name.include?("Pong")
-        return "sprites" if path.include?("04_sprite_batch") || class_name.include?("Sprite")
-        return "phong" if path.include?("05_phong_shading") || class_name.include?("Phong")
-        return "particles" if path.include?("06_particle_system") || class_name.include?("Particle")
-        return "post" if path.include?("07_post_processing") || class_name.include?("Post")
-        return "voxels" if path.include?("08_minecraft_clone") || class_name.include?("Voxel")
 
         "quad"
       end

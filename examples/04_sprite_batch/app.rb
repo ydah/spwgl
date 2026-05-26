@@ -8,5 +8,4 @@ class SpriteBatch < Spwgl::App
   end
 end
 
-Spwgl.run(SpriteBatch, width: 1280, height: 720, title: "Sprite Batch")
-
+Spwgl.run(SpriteBatch, width: 1280, height: 720, title: "Sprite Batch", kind: "sprites")

@@ -8,5 +8,4 @@ class ParticleSystem < Spwgl::App
   end
 end
 
-Spwgl.run(ParticleSystem, width: 960, height: 540, title: "Particle System")
-
+Spwgl.run(ParticleSystem, width: 960, height: 540, title: "Particle System", kind: "particles")

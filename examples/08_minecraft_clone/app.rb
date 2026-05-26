@@ -8,5 +8,4 @@ class VoxelDemo < Spwgl::App
   end
 end
 
-Spwgl.run(VoxelDemo, width: 960, height: 540, title: "Voxel Demo")
-
+Spwgl.run(VoxelDemo, width: 960, height: 540, title: "Voxel Demo", kind: "voxels")
