@@ -194,6 +194,8 @@ module Spwgl
         wasm_exports: artifact.wasm_exports || [],
         mode: artifact.mode,
         warnings: artifact.warnings || artifact.diagnostics,
+        warning_count: (artifact.warnings || artifact.diagnostics).length,
+        error_count: 0,
         built_at: Time.now.to_f
       }
       File.write(File.join(dist_dir, "spwgl-build.json"), JSON.pretty_generate(metadata))

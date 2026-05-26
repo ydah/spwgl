@@ -36,6 +36,8 @@ class CLITest < Minitest::Test
       assert_nil metadata.fetch("app_wasm")
       assert_equal [], metadata.fetch("wasm_exports")
       assert_kind_of Array, metadata.fetch("warnings")
+      assert_equal metadata.fetch("warnings").length, metadata.fetch("warning_count")
+      assert_equal 0, metadata.fetch("error_count")
       assert_path_exists File.join(dist, "shader_manifest.json")
       assert_includes stdout.string, "0 errors"
     end
