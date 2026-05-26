@@ -260,17 +260,45 @@ module Spwgl
             createMaterialUniformBuffer(material, binding) {
               if (!binding.size || !Array.isArray(binding.fields)) return null;
 
-              const data = new ArrayBuffer(binding.size);
-              const view = new DataView(data);
-              for (const field of binding.fields) {
-                this.writeUniformField(view, field, this.materialUniformValue(material, field.name));
-              }
+              const data = this.materialUniformData(material, binding);
               const buffer = this.device.createBuffer({
                 size: binding.size,
                 usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
               });
               this.device.queue.writeBuffer(buffer, 0, data);
               return buffer;
+            }
+
+            materialUniformData(material, binding) {
+              const data = new ArrayBuffer(binding.size);
+              const view = new DataView(data);
+              for (const field of binding.fields) {
+                this.writeUniformField(view, field, this.materialUniformValue(material, field.name));
+              }
+              return data;
+            }
+
+            setMaterialUniform(materialIndex, name, value) {
+              const material = this.materials[materialIndex];
+              if (!material) return;
+
+              material.uniforms ||= {};
+              material.uniforms[name] = value;
+              this.updateMaterialUniformResources(materialIndex);
+            }
+
+            updateMaterialUniformResources(materialIndex) {
+              const material = this.materials[materialIndex];
+              if (!material) return;
+
+              const prefix = `${materialIndex}:`;
+              for (const [key, resource] of this.materialResources) {
+                if (!key.startsWith(prefix)) continue;
+
+                resource.dirty = true;
+                this.device.queue.writeBuffer(resource.buffer, 0, this.materialUniformData(material, resource.binding));
+                resource.dirty = false;
+              }
             }
 
             materialUniformValue(material, name) {

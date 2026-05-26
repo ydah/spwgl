@@ -54,6 +54,10 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "createMaterialUniformBuffer(material, binding)"
       assert_includes runtime, "writeUniformField(view, field, this.materialUniformValue(material, field.name))"
       assert_includes runtime, "dirty: false"
+      assert_includes runtime, "setMaterialUniform(materialIndex, name, value)"
+      assert_includes runtime, "updateMaterialUniformResources(materialIndex)"
+      assert_includes runtime, "resource.dirty = true"
+      assert_includes runtime, "resource.dirty = false"
     end
   end
 
