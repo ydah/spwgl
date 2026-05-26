@@ -39,6 +39,7 @@ class CLITest < Minitest::Test
       assert_equal metadata.fetch("warnings").length, metadata.fetch("warning_count")
       assert_equal 0, metadata.fetch("error_count")
       assert_path_exists File.join(dist, "shader_manifest.json")
+      assert_includes stdout.string, "#{metadata.fetch("warning_count")} warnings"
       assert_includes stdout.string, "0 errors"
     end
   end
@@ -65,6 +66,7 @@ class CLITest < Minitest::Test
       assert_equal 1, status
       assert_includes stderr.string, "arrays are not representable in SSL"
       refute_includes stderr.string, "cannot assign Vec2 to color"
+      assert_equal "0 warnings, 1 errors", stderr.string.lines.last.chomp
       refute_path_exists dist
     end
   end

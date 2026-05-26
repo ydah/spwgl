@@ -66,7 +66,7 @@ module Spwgl
 
       @stdout.puts "built #{input} -> #{dist_dir}/ (#{artifact.mode})"
       artifact.diagnostics.each { |message| @stdout.puts "note: #{message}" }
-      @stdout.puts "#{shaders.length} shaders, #{artifact.diagnostics.length} notes, 0 errors"
+      @stdout.puts "#{shaders.length} shaders, #{artifact.diagnostics.length} warnings, 0 errors"
       0
     end
 
@@ -103,6 +103,7 @@ module Spwgl
       end
       errors.concat(Analyzer::ShaderLinker.validate(shaders)) if errors.empty?
       errors.each { |error| @stderr.puts error.to_s }
+      @stderr.puts "0 warnings, #{errors.length} errors" unless errors.empty?
       ShaderValidation.new(errors: errors, type_results: type_results)
     end
 
