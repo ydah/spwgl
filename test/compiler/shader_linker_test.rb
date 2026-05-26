@@ -29,7 +29,7 @@ class ShaderLinkerTest < Minitest::Test
     assert_empty errors
   end
 
-  def test_reports_missing_vertex_output_for_fragment_input
+  def test_reports_mismatched_vertex_output_for_fragment_input_location
     errors = link(<<~RUBY)
       class VS < Spwgl::VertexShader
         vs_out :normal, Vec3
@@ -49,8 +49,30 @@ class ShaderLinkerTest < Minitest::Test
     RUBY
 
     assert_equal 1, errors.length
-    assert_includes errors.first.message, "fragment input uv:Vec2 is not produced"
+    assert_includes errors.first.message, "fragment input uv:Vec2 does not match vertex output normal:Vec3 at location 0"
     assert_includes errors.first.to_s, "ERROR (SSL link)"
+  end
+
+  def test_reports_missing_vertex_output_for_fragment_input
+    errors = link(<<~RUBY)
+      class VS < Spwgl::VertexShader
+        def main
+          gl_position = Vec4.new(0.0, 0.0, 0.0, 1.0)
+        end
+      end
+
+      class FS < Spwgl::FragmentShader
+        fs_in :uv, Vec2
+        fs_out :color, Color
+        def main
+          color = Color.rgba(uv.x, uv.y, 0.0, 1.0)
+        end
+      end
+    RUBY
+
+    assert_equal 1, errors.length
+    assert_includes errors.first.message, "fragment input uv:Vec2 is not produced"
+    assert_includes errors.first.message, "location 0"
   end
 
   private

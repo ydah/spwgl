@@ -32,14 +32,23 @@ module Spwgl
 
       def validate_fragment(fragment)
         fragment.inputs.filter_map do |input|
-          next if @vertex_shaders.any? { |vertex| matching_output?(vertex, fragment, input) }
-
-          add_error(input, "fragment input #{input.name}:#{input.type} is not produced by any vertex shader output at location #{location_index(fragment.inputs, input)}")
+          validate_fragment_input(fragment, input)
         end
       end
 
-      def matching_output?(vertex, fragment, input)
+      def validate_fragment_input(fragment, input)
         index = location_index(fragment.inputs, input)
+        return nil if @vertex_shaders.any? { |vertex| matching_output?(vertex, index, input) }
+
+        mismatched_output = @vertex_shaders.filter_map { |vertex| vertex.outputs[index] }.first
+        if mismatched_output
+          return add_error(input, "fragment input #{input.name}:#{input.type} does not match vertex output #{mismatched_output.name}:#{mismatched_output.type} at location #{index}")
+        end
+
+        add_error(input, "fragment input #{input.name}:#{input.type} is not produced by any vertex shader output at location #{index}")
+      end
+
+      def matching_output?(vertex, index, input)
         output = vertex.outputs[index]
         output && output.name == input.name && output.type == input.type
       end
