@@ -109,6 +109,44 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_includes messages, "Material fragment shader must reference a fragment shader"
   end
 
+  def test_reports_material_uniforms_not_declared_by_shaders
+    plan = compile(<<~RUBY)
+      class DemoVS < Spwgl::VertexShader
+        uniform :mvp, Mat4
+        vs_in :position, Vec3
+
+        def main
+          gl_position = mvp * Vec4.new(position, 1.0)
+        end
+      end
+
+      class DemoFS < Spwgl::FragmentShader
+        uniform :tint, Color
+        fs_out :color, Color
+
+        def main
+          color = tint
+        end
+      end
+
+      class Demo < Spwgl::App
+        def setup
+          @material = Material.new(vertex: DemoVS, fragment: DemoFS)
+          @material[:tint] = Color.white
+          @material[:missing] = 1.0
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    messages = plan.diagnostics.map(&:message)
+    assert_equal [1.0, 1.0, 1.0, 1.0], plan.materials.first.uniforms.fetch(:tint)
+    assert_equal 1.0, plan.materials.first.uniforms.fetch(:missing)
+    assert_includes messages, "Material uniform missing is not declared by its shaders"
+    refute_includes messages, "Material uniform tint is not declared by its shaders"
+  end
+
   def test_reports_unsupported_material_uniforms
     plan = compile(<<~RUBY)
       class Demo < Spwgl::App

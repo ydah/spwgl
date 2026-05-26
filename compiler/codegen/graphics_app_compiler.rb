@@ -36,7 +36,9 @@ module Spwgl
         programs = Frontend::Parser.parse_graph(input_path)
         @node_source_paths = {}
         programs.each { |program| index_source_paths(program) }
-        @shader_stages = shader_stages(programs)
+        shaders = programs.flat_map { |program| Frontend::ShaderExtractor.extract(program).shaders }
+        @shader_stages = shader_stages(shaders)
+        @shader_uniform_names = shader_uniform_names(shaders)
         run_call = find_run_call(programs)
         raise NotGraphicsApp, "Spwgl.run not found" unless run_call
 
@@ -325,12 +327,14 @@ module Spwgl
           return
         end
 
+        name = name_node.unescaped.to_sym
+        validate_material_uniform_name(node, material, name)
         value = static_value(value_node, locals) || string_value(value_node)
         if value.nil?
           add_diagnostic(node, "unsupported Material uniform value")
           return
         end
-        material.uniforms[name_node.unescaped.to_sym] = value
+        material.uniforms[name] = value
       end
 
       def material_from_call(node)
@@ -569,11 +573,15 @@ module Spwgl
         walk(program.prism) { |node| @node_source_paths[node.object_id] = program.path }
       end
 
-      def shader_stages(programs)
-        programs.each_with_object({}) do |program, stages|
-          Frontend::ShaderExtractor.extract(program).shaders.each do |shader|
-            stages[shader.class_name] = shader.stage
-          end
+      def shader_stages(shaders)
+        shaders.each_with_object({}) do |shader, stages|
+          stages[shader.class_name] = shader.stage
+        end
+      end
+
+      def shader_uniform_names(shaders)
+        shaders.each_with_object({}) do |shader, names|
+          names[shader.class_name] = shader.uniforms.filter_map { |uniform| uniform.name&.to_sym }
         end
       end
 
@@ -582,6 +590,13 @@ module Spwgl
         return unless stage && stage != expected
 
         add_diagnostic(node, "Material #{role} shader must reference a #{expected} shader")
+      end
+
+      def validate_material_uniform_name(node, material, name)
+        declared = [*@shader_uniform_names[material.vertex], *@shader_uniform_names[material.fragment]]
+        return if declared.empty? || declared.include?(name)
+
+        add_diagnostic(node, "Material uniform #{name} is not declared by its shaders")
       end
     end
   end
