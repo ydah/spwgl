@@ -102,7 +102,9 @@ module Spwgl
         end
         return nil unless clear_call
 
-        color_literal(argument_nodes(clear_call).first)
+        locals = draw_locals(draw)
+        color = argument_nodes(clear_call).first
+        color_literal(color) || color_value(color, locals)
       end
 
       def draw_commands(app_class, name)
@@ -232,6 +234,11 @@ module Spwgl
       end
 
       def color_value(node, locals)
+        if node.is_a?(Prism::LocalVariableReadNode)
+          value = locals[node.name.to_sym]
+          return value if color_static_value?(value)
+        end
+
         return nil unless node.is_a?(Prism::CallNode)
         return nil unless const_path(node.receiver) == "Color"
 
@@ -279,7 +286,11 @@ module Spwgl
       end
 
       def static_value(node, locals)
-        numeric_value(node, locals) || vec2_value(node, locals)
+        numeric_value(node, locals) || vec2_value(node, locals) || color_value(node, locals)
+      end
+
+      def color_static_value?(value)
+        value.is_a?(String) || (value.is_a?(Array) && value.length == 4 && value.all? { |part| part.is_a?(Numeric) })
       end
 
       def numeric_value(node, locals)

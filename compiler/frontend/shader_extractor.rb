@@ -2,7 +2,17 @@
 
 module Spwgl
   module Frontend
-    ShaderDeclaration = Struct.new(:name, :type, :location, :method_name, :source_path, keyword_init: true)
+    ShaderDeclaration = Struct.new(
+      :name,
+      :type,
+      :location,
+      :method_name,
+      :source_path,
+      :arg_count,
+      :name_valid,
+      :type_valid,
+      keyword_init: true
+    )
     Shader = Struct.new(
       :class_name,
       :stage,
@@ -86,18 +96,26 @@ module Spwgl
 
         ShaderDeclaration.new(
           name: declaration_name(name_node),
-          type: const_path(type_node),
+          type: declaration_type(type_node),
           location: node.location,
           method_name: node.name,
-          source_path: @program_path
+          source_path: @program_path,
+          arg_count: args.length,
+          name_valid: name_node.is_a?(Prism::SymbolNode),
+          type_valid: type_node.is_a?(Prism::ConstantReadNode) || type_node.is_a?(Prism::ConstantPathNode)
         )
       end
 
       def declaration_name(node)
         return node.unescaped.to_sym if node.is_a?(Prism::SymbolNode)
-        return node.value.to_sym if node.respond_to?(:value)
 
-        node&.slice&.to_s&.to_sym
+        nil
+      end
+
+      def declaration_type(node)
+        return const_path(node) if node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+
+        nil
       end
 
       def shader_stage(superclass)

@@ -46,6 +46,8 @@ module Spwgl
 
       def seed_declarations
         (@shader.inputs + @shader.uniforms + @shader.outputs).each do |decl|
+          next unless decl.name && decl.type
+
           @locals[decl.name.to_sym] = decl.type
         end
       end
@@ -107,6 +109,7 @@ module Spwgl
         return @locals[node.name.to_sym] if node.receiver.nil? && @locals.key?(node.name.to_sym) && node.arguments.nil?
         return infer_shader_method_call(node) if node.receiver.nil? && shader_method?(node.name)
         return infer_power(node) if node.name == :**
+        return infer_unary_minus(node) if node.name == :-@
         return infer_not(node) if node.name == :!
         return infer_builtin_function(node) if node.receiver.nil? && builtin_function?(node.name)
 
@@ -198,6 +201,13 @@ module Spwgl
         return "Float" if compatible?("Float", left) && compatible?("Float", right)
 
         unknown(node, "unsupported operator #{left} ** #{right}")
+      end
+
+      def infer_unary_minus(node)
+        receiver = infer_expression(node.receiver)
+        return receiver if numeric?(receiver) || vector?(receiver)
+
+        unknown(node, "- requires numeric or vector operand")
       end
 
       def infer_comparison(node)

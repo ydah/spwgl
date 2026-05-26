@@ -138,12 +138,16 @@ class WGSLBackendTest < Minitest::Test
 
         def main
           scaled = uv * 2.0
-          color = Color.rgba(scaled.x, scaled.y, 0.0, 1.0)
+          squared = scaled * uv
+          inverted = -squared
+          color = Color.rgba(inverted.x, inverted.y, 0.0, 1.0)
         end
       end
     RUBY
 
     assert_includes wgsl, "let scaled = (uv * 2.0);"
+    assert_includes wgsl, "let squared = (scaled * uv);"
+    assert_includes wgsl, "let inverted = (-squared);"
   end
 
   def test_generates_phong_like_fragment

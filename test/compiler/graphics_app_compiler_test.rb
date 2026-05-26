@@ -150,8 +150,9 @@ class GraphicsAppCompilerTest < Minitest::Test
       class Demo < Spwgl::App
         def draw
           alpha = 0.5
+          fill = Color.rgb(0.2, 0.4, 0.6)
           Canvas2D.draw_rect(1, 2, 3, 4, color: Color.hex("#ff0080"))
-          Canvas2D.draw_circle(5, 6, 7, color: Color.rgb(0.1, 0.2, 0.3))
+          Canvas2D.draw_circle(5, 6, 7, color: fill)
           Canvas2D.draw_line(Vec2.new(0, 0), Vec2.new(1, 1), color: Color.rgba(0.4, 0.5, 0.6, alpha))
         end
       end
@@ -160,8 +161,24 @@ class GraphicsAppCompilerTest < Minitest::Test
     RUBY
 
     assert_equal [1.0, 0.0, 128.0 / 255.0, 1.0], plan.rects.first.color
-    assert_equal [0.1, 0.2, 0.3, 1.0], plan.circles.first.color
+    assert_equal [0.2, 0.4, 0.6, 1.0], plan.circles.first.color
     assert_equal [0.4, 0.5, 0.6, 0.5], plan.lines.first.color
+  end
+
+  def test_extracts_clear_from_rgb_and_rgba
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def draw
+          alpha = 0.75
+          background = Color.rgba(0.1, 0.2, 0.3, alpha)
+          clear(background)
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_equal [0.1, 0.2, 0.3, 0.75], plan.clear
   end
 
   def test_clear_detection_ignores_receiver_calls

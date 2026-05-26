@@ -43,10 +43,14 @@ module Spwgl
       def validate_declarations
         seen = {}
         declarations.each do |decl|
-          add_location_error(decl.location, "duplicate declaration #{decl.name}") if seen[decl.name]
-          seen[decl.name] = true
+          validate_declaration_shape(decl)
 
-          unless Builtins::TYPE_TABLE.key?(decl.type)
+          if decl.name
+            add_location_error(decl.location, "duplicate declaration #{decl.name}") if seen[decl.name]
+            seen[decl.name] = true
+          end
+
+          if decl.type && !Builtins::TYPE_TABLE.key?(decl.type)
             add_location_error(decl.location, "unknown shader type #{decl.type}")
           end
 
@@ -55,6 +59,12 @@ module Spwgl
 
           add_location_error(decl.location, "#{decl.method_name} is not valid in #{@shader.stage} shader")
         end
+      end
+
+      def validate_declaration_shape(decl)
+        add_location_error(decl.location, "#{decl.method_name} declaration expects name symbol and type constant") unless decl.arg_count == 2
+        add_location_error(decl.location, "shader declaration name must be a symbol literal") unless decl.name_valid
+        add_location_error(decl.location, "shader declaration type must be a type constant") unless decl.type_valid
       end
 
       def validate_entrypoint

@@ -178,6 +178,7 @@ module Spwgl
         end
 
         return generate_operator(node) if %i[+ - * / < <= > >= == !=].include?(node.name)
+        return "(-#{generate_expression(node.receiver)})" if node.name == :-@
         return "(!#{generate_expression(node.receiver)})" if node.name == :!
         return "pow(#{generate_expression(node.receiver)}, #{generate_expression(node.arguments.arguments.first)})" if node.name == :**
         return generate_builtin_function(node) if node.receiver.nil? && builtin_function?(node.name)

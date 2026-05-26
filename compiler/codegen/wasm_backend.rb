@@ -133,7 +133,7 @@ module Spwgl
           }
 
           export function frame(runtime, dt) {
-            runtime.beginFrame(#{metadata.clear.inspect});
+            runtime.beginFrame(#{JSON.generate(metadata.clear)});
             #{command_calls}
             if (appConfig.kind === "cube") runtime.drawCube(dt, false);
             if (appConfig.kind === "phong") runtime.drawCube(dt, true);

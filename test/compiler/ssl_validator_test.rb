@@ -77,7 +77,10 @@ class SSLValidatorTest < Minitest::Test
   def test_validates_shader_structure_and_declarations
     shader = extract_shader(<<~RUBY)
       class BadFS < Spwgl::FragmentShader
+        fs_in "uv", Vec2
         vs_in :pos, Vec3
+        uniform :time
+        fs_out :bad, "Color"
         fs_out :color, MissingType
         fs_out :color, Color
 
@@ -88,6 +91,9 @@ class SSLValidatorTest < Minitest::Test
     RUBY
 
     messages = Spwgl::Analyzer::SSLValidator.validate(shader).map(&:message)
+    assert_includes messages, "shader declaration name must be a symbol literal"
+    assert_includes messages, "uniform declaration expects name symbol and type constant"
+    assert_includes messages, "shader declaration type must be a type constant"
     assert_includes messages, "vs_in is not valid in fragment shader"
     assert_includes messages, "unknown shader type MissingType"
     assert_includes messages, "duplicate declaration color"

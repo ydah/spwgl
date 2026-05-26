@@ -71,4 +71,26 @@ class WasmBackendTest < Minitest::Test
       assert_includes app_js, "runtime.drawRect(1, 2, 3, 4, [1.0, 0.0, 0.5019607843137255, 1.0]);"
     end
   end
+
+  def test_graphics_js_fallback_uses_rgba_clear_arrays
+    Dir.mktmpdir do |dir|
+      input = File.join(dir, "app.rb")
+      dist = File.join(dir, "dist")
+      File.write(input, <<~RUBY)
+        class Demo < Spwgl::App
+          def draw
+            alpha = 0.75
+            clear(Color.rgba(0.1, 0.2, 0.3, alpha))
+          end
+        end
+
+        Spwgl.run(Demo)
+      RUBY
+
+      NoToolchainBackend.new(root: dir).build(input, dist)
+      app_js = File.read(File.join(dist, "app.js"))
+
+      assert_includes app_js, "runtime.beginFrame([0.1,0.2,0.3,0.75]);"
+    end
+  end
 end
