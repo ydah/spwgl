@@ -1,14 +1,201 @@
 // SPDX-License-Identifier: MIT
-// @ts-nocheck
 
 import * as appModule from "./app.js";
+import type {
+  GeneratedAppModule,
+  SpwglAppConfig,
+  SpwglMaterialConfig,
+  SpwglMeshConfig,
+  SpwglRuntime,
+  UniformValue
+} from "./types";
+
+type RgbaTuple = [number, number, number, number];
+type Vec2Tuple = [number, number];
+type Vec3Tuple = [number, number, number];
+type ColorInput = string | readonly number[];
+type ShaderStage = "vertex" | "fragment";
+
+interface WatchPayload {
+  readonly watch?: boolean;
+  readonly error?: string;
+  readonly mtime?: number;
+}
+
+interface BuildMetadata {
+  readonly wasm_exports?: unknown;
+}
+
+interface ShaderInput {
+  readonly location: number;
+  readonly type: string;
+}
+
+interface ShaderUniformField {
+  readonly name: string;
+  readonly type: string;
+  readonly offset?: number;
+}
+
+interface ShaderUniformBinding {
+  readonly name: string;
+  readonly kind: "uniform_buffer" | "texture" | "sampler" | string;
+  readonly binding: number;
+  readonly size?: number;
+  readonly fields?: readonly ShaderUniformField[];
+}
+
+interface ShaderManifestEntry {
+  readonly class_name: string;
+  readonly entry: string;
+  readonly inputs?: readonly ShaderInput[];
+  readonly uniforms?: readonly ShaderUniformBinding[];
+}
+
+interface ShaderManifest {
+  readonly shaders?: readonly ShaderManifestEntry[];
+}
+
+interface GeneratedShaders {
+  readonly code: string;
+  readonly manifest: ShaderManifest | null;
+  readonly module: GPUShaderModule | null;
+}
+
+interface MaterialShaders {
+  readonly vertex: ShaderManifestEntry | null;
+  readonly fragment: ShaderManifestEntry | null;
+}
+
+type RuntimeMaterialConfig = Omit<SpwglMaterialConfig, "uniforms"> & {
+  uniforms?: Record<string, UniformValue | undefined>;
+};
+
+interface MaterialUniformResource {
+  readonly shader: ShaderManifestEntry;
+  readonly binding: ShaderUniformBinding;
+  readonly buffer: GPUBuffer;
+  dirty: boolean;
+}
+
+interface MaterialTextureResource {
+  readonly binding: ShaderUniformBinding;
+  readonly materialIndex: number;
+  readonly url: UniformValue | undefined;
+  texture: GPUTexture;
+  readonly sampler: GPUSampler;
+  dirty: boolean;
+}
+
+interface MeshResource {
+  readonly buffer: GPUBuffer;
+  readonly vertexCount: number;
+}
+
+interface RectCommand {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly color: RgbaTuple;
+}
+
+interface LineCommand {
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+  readonly width: number;
+  readonly color: RgbaTuple;
+}
+
+interface CircleCommand {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly color: RgbaTuple;
+}
+
+interface ImageCommand {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+interface ImageResource {
+  readonly texture: GPUTexture;
+  readonly sampler: GPUSampler;
+  readonly bindGroup: GPUBindGroup;
+  readonly width: number;
+  readonly height: number;
+}
+
+interface CubeFrame {
+  readonly phong: boolean;
+}
+
+interface PongState {
+  paddleY: number;
+  ballX: number;
+  ballY: number;
+  vx: number;
+  vy: number;
+}
+
+interface SpriteState {
+  x: number;
+  y: number;
+  s: number;
+  c: string;
+}
+
+interface ParticleState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  c: string;
+}
+
+interface VoxelState {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+interface PointerState {
+  readonly x: number;
+  readonly y: number;
+}
+
+interface TouchState extends PointerState {
+  readonly id: number;
+}
+
+type AppModule = Partial<GeneratedAppModule> & {
+  readonly default?: () => Promise<Record<string, unknown>>;
+};
+
+declare global {
+  interface Window {
+    __spwglFrameCount?: number;
+    __spwglLastDrawCount?: number;
+  }
+
+  var __spwglBridge: { runtime: SpwglRuntime } | undefined;
+}
 
 const canvas = document.getElementById("spwgl-canvas");
 const webgpuOverlay = document.getElementById("webgpu-required");
 const runtimeOverlay = document.getElementById("runtime-error");
 const MAX_DT = 0.05;
 
-const colors = {
+const typedAppModule = appModule as AppModule;
+
+const colors: Record<string, RgbaTuple> = {
   red: [1, 0, 0, 1],
   green: [0, 1, 0, 1],
   blue: [0, 0.2, 1, 1],
@@ -16,7 +203,7 @@ const colors = {
   black: [0, 0, 0, 1]
 };
 
-const hexToRgba = (hex) => {
+const hexToRgba = (hex: string): RgbaTuple => {
   const value = hex.replace("#", "");
   const r = parseInt(value.slice(0, 2), 16) / 255;
   const g = parseInt(value.slice(2, 4), 16) / 255;
@@ -25,18 +212,19 @@ const hexToRgba = (hex) => {
   return [r, g, b, a];
 };
 
-const installHotReload = () => {
-  let baseline = null;
+const installHotReload = (): void => {
+  let baseline: number | null = null;
   const poll = async () => {
     try {
       const response = await fetch("./__spwgl_mtime", { cache: "no-store" });
       if (!response.ok) return;
-      const payload = await response.json();
+      const payload = await response.json() as WatchPayload;
       if (!payload.watch) return;
       if (payload.error) {
         showOverlay(runtimeOverlay, payload.error);
         return;
       }
+      if (typeof payload.mtime !== "number") return;
       if (baseline === null) {
         baseline = payload.mtime;
         return;
@@ -50,26 +238,26 @@ const installHotReload = () => {
   poll();
 };
 
-const showOverlay = (overlay, message) => {
+const showOverlay = (overlay: HTMLElement | null, message: string): void => {
   if (!overlay) return;
   overlay.hidden = false;
   overlay.textContent = message;
 };
 
-const fetchOptionalJson = async (url) => {
+const fetchOptionalJson = async <T>(url: string): Promise<T | null> => {
   const response = await fetch(url, { cache: "no-store" });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`failed to load ${url}: ${response.status}`);
-  return response.json();
+  return response.json() as Promise<T>;
 };
 
-const loadGeneratedShaders = async (device) => {
+const loadGeneratedShaders = async (device: GPUDevice): Promise<GeneratedShaders> => {
   const response = await fetch("./shaders.wgsl", { cache: "no-store" });
   if (response.status === 404) return { code: "", manifest: null, module: null };
   if (!response.ok) throw new Error(`failed to load shaders.wgsl: ${response.status}`);
 
   const code = await response.text();
-  const manifest = await fetchOptionalJson("./shader_manifest.json");
+  const manifest = await fetchOptionalJson<ShaderManifest>("./shader_manifest.json");
   if (code.trim().length === 0) return { code, manifest, module: null };
 
   const module = device.createShaderModule({ code });
@@ -87,14 +275,66 @@ const loadGeneratedShaders = async (device) => {
   return { code, manifest, module };
 };
 
-const wasmEntry = (metadata, suffix, fallback) => {
+const wasmEntry = (metadata: BuildMetadata | null, suffix: string, fallback: string): string => {
   const exports = metadata?.wasm_exports;
   if (!Array.isArray(exports)) return fallback;
-  return exports.find((name) => name === fallback || name.endsWith(suffix)) || fallback;
+  return exports.find((name): name is string => typeof name === "string" && (name === fallback || name.endsWith(suffix))) || fallback;
 };
 
-class Runtime {
-  constructor(canvas, device, context, format, generatedShaders) {
+class Runtime implements SpwglRuntime {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly device: GPUDevice;
+  private readonly context: GPUCanvasContext;
+  private readonly format: GPUTextureFormat;
+  private readonly generatedShaders: GeneratedShaders;
+  private width: number;
+  private height: number;
+  private materials: RuntimeMaterialConfig[];
+  private meshes: SpwglMeshConfig[];
+  private readonly materialResources: Map<string, MaterialUniformResource>;
+  private readonly materialTextureResources: Map<string, MaterialTextureResource>;
+  private readonly materialPipelines: Map<number, GPURenderPipeline>;
+  private readonly materialBindGroups: Map<number, GPUBindGroup>;
+  private depthTexture: GPUTexture | null;
+  private depthView: GPUTextureView | null;
+  private clearColor: RgbaTuple;
+  private rects: RectCommand[];
+  private lines: LineCommand[];
+  private circles: CircleCommand[];
+  private imageRects: ImageCommand[];
+  private rectBuffer: GPUBuffer | null;
+  private rectBufferCapacity: number;
+  private imageBuffer: GPUBuffer | null;
+  private imageBufferCapacity: number;
+  private cube: CubeFrame | null;
+  private angle: number;
+  private readonly keys: Set<string>;
+  private readonly pressedKeys: Set<string>;
+  private mouse: PointerState;
+  private touches: TouchState[];
+  private pong: PongState | null;
+  private sprites: SpriteState[];
+  private particles: ParticleState[];
+  private voxels: VoxelState[];
+  private readonly images: Map<string, ImageResource>;
+  private audioContext: AudioContext | null;
+  private readonly audioBuffers: Map<number, AudioBuffer>;
+  private nextAudioId: number;
+  private readonly pipeline: GPURenderPipeline;
+  private readonly imagePipeline: GPURenderPipeline;
+  private readonly cubePipeline: GPURenderPipeline;
+  private cubeBuffer: GPUBuffer;
+  private cubeVertexCount: number;
+  private readonly cubeUniformBuffer: GPUBuffer;
+  private readonly cubeBindGroup: GPUBindGroup;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    device: GPUDevice,
+    context: GPUCanvasContext,
+    format: GPUTextureFormat,
+    generatedShaders: GeneratedShaders
+  ) {
     this.canvas = canvas;
     this.device = device;
     this.context = context;
@@ -114,8 +354,11 @@ class Runtime {
     this.rects = [];
     this.lines = [];
     this.circles = [];
+    this.imageRects = [];
     this.rectBuffer = null;
     this.rectBufferCapacity = 0;
+    this.imageBuffer = null;
+    this.imageBufferCapacity = 0;
     this.cube = null;
     this.angle = 0;
     this.keys = new Set();
@@ -131,6 +374,7 @@ class Runtime {
     this.audioBuffers = new Map();
     this.nextAudioId = 1;
     this.pipeline = this.createRectPipeline();
+    this.imagePipeline = this.createImagePipeline();
     this.cubePipeline = this.createCubePipeline();
     this.cubeBuffer = this.createCubeBuffer();
     this.cubeVertexCount = 36;
@@ -164,12 +408,14 @@ class Runtime {
     window.addEventListener("touchcancel", (event) => this.updateTouchState(event));
   }
 
-  configure(config) {
+  configure(config: SpwglAppConfig): void {
     document.title = config.title || "spwgl";
     this.width = config.width || 800;
     this.height = config.height || 600;
-    this.materials = Array.isArray(config.materials) ? config.materials : [];
-    this.meshes = Array.isArray(config.meshes) ? config.meshes : [];
+    this.materials = Array.isArray(config.materials)
+      ? config.materials.map((material) => ({ ...material, uniforms: { ...(material.uniforms || {}) } }))
+      : [];
+    this.meshes = Array.isArray(config.meshes) ? [...config.meshes] : [];
     this.prepareMeshResources();
     this.reportMaterialShaderDiagnostics();
     this.prepareMaterialResources();
@@ -179,21 +425,21 @@ class Runtime {
     this.resizeCanvas();
   }
 
-  shaderManifestEntry(className) {
+  shaderManifestEntry(className: string | undefined): ShaderManifestEntry | null {
     const shaders = this.generatedShaders?.manifest?.shaders;
     if (!className || !Array.isArray(shaders)) return null;
     return shaders.find((shader) => shader.class_name === className) || null;
   }
 
-  materialShaders(material) {
+  materialShaders(material: RuntimeMaterialConfig): MaterialShaders {
     return {
       vertex: this.shaderManifestEntry(material.vertex),
       fragment: this.shaderManifestEntry(material.fragment)
     };
   }
 
-  reportMaterialShaderDiagnostics() {
-    const missing = [];
+  reportMaterialShaderDiagnostics(): void {
+    const missing: string[] = [];
     for (const material of this.materials) {
       const shaders = this.materialShaders(material);
       if (material.vertex && !shaders.vertex) missing.push(`vertex ${material.vertex}`);
@@ -202,7 +448,7 @@ class Runtime {
     if (missing.length > 0) showOverlay(runtimeOverlay, `Material shader not found:\n${missing.join("\n")}`);
   }
 
-  prepareMeshResources() {
+  prepareMeshResources(): void {
     const mesh = this.meshes.find((candidate) => Array.isArray(candidate.positions) && Array.isArray(candidate.indices));
     const resource = mesh ? this.createMeshBuffer(mesh) : null;
     if (!resource) return;
@@ -211,19 +457,19 @@ class Runtime {
     this.cubeVertexCount = resource.vertexCount;
   }
 
-  materialUniformBindings(shader) {
+  materialUniformBindings(shader: ShaderManifestEntry | null): ShaderUniformBinding[] {
     const bindings = shader?.uniforms;
     if (!Array.isArray(bindings)) return [];
     return bindings.filter((binding) => binding.kind === "uniform_buffer");
   }
 
-  materialTextureBindings(shader) {
+  materialTextureBindings(shader: ShaderManifestEntry | null): ShaderUniformBinding[] {
     const bindings = shader?.uniforms;
     if (!Array.isArray(bindings)) return [];
     return bindings.filter((binding) => binding.kind === "texture");
   }
 
-  prepareMaterialResources() {
+  prepareMaterialResources(): void {
     this.materialResources.clear();
     this.materialTextureResources.clear();
     this.materials.forEach((material, materialIndex) => {
@@ -250,7 +496,7 @@ class Runtime {
     });
   }
 
-  prepareMaterialPipelines() {
+  prepareMaterialPipelines(): void {
     this.materialPipelines.clear();
     this.materialBindGroups.clear();
     this.materials.forEach((material, materialIndex) => {
@@ -262,7 +508,7 @@ class Runtime {
     });
   }
 
-  createMaterialPipeline(material, materialIndex) {
+  createMaterialPipeline(material: RuntimeMaterialConfig, materialIndex: number): GPURenderPipeline | null {
     if (!this.generatedShaders.module) return null;
 
     const shaders = this.materialShaders(material);
@@ -291,12 +537,12 @@ class Runtime {
         }
       });
     } catch (error) {
-      showOverlay(runtimeOverlay, error?.message || "failed to create generated material pipeline");
+      showOverlay(runtimeOverlay, error instanceof Error ? error.message : "failed to create generated material pipeline");
       return null;
     }
   }
 
-  cubeVertexLayoutSupports(vertexShader) {
+  cubeVertexLayoutSupports(vertexShader: ShaderManifestEntry): boolean {
     const inputs = Array.isArray(vertexShader.inputs) ? vertexShader.inputs : [];
     if (inputs.length === 0) return false;
 
@@ -307,7 +553,7 @@ class Runtime {
     });
   }
 
-  rebuildMaterialBindGroup(materialIndex) {
+  rebuildMaterialBindGroup(materialIndex: number): void {
     const pipeline = this.materialPipelines.get(materialIndex);
     const material = this.materials[materialIndex];
     if (!pipeline || !material) return;
@@ -324,9 +570,9 @@ class Runtime {
     }));
   }
 
-  materialBindGroupEntries(materialIndex, shaders) {
-    const entriesByBinding = new Map();
-    for (const [stage, shader] of Object.entries(shaders)) {
+  materialBindGroupEntries(materialIndex: number, shaders: MaterialShaders): GPUBindGroupEntry[] | null {
+    const entriesByBinding = new Map<number, GPUBindGroupEntry>();
+    for (const [stage, shader] of Object.entries(shaders) as [ShaderStage, ShaderManifestEntry | null][]) {
       for (const binding of this.materialUniformBindings(shader)) {
         const resource = this.materialResources.get(`${materialIndex}:${stage}:${binding.binding}`);
         if (!resource) return null;
@@ -354,14 +600,14 @@ class Runtime {
     return Array.from(entriesByBinding.values());
   }
 
-  addMaterialBindGroupEntry(entriesByBinding, entry) {
+  addMaterialBindGroupEntry(entriesByBinding: Map<number, GPUBindGroupEntry>, entry: GPUBindGroupEntry): boolean {
     if (entriesByBinding.has(entry.binding)) return false;
 
     entriesByBinding.set(entry.binding, entry);
     return true;
   }
 
-  materialSamplerBinding(shader, textureBinding) {
+  materialSamplerBinding(shader: ShaderManifestEntry | null, textureBinding: ShaderUniformBinding): ShaderUniformBinding | null {
     const bindings = shader?.uniforms;
     if (!Array.isArray(bindings)) return null;
 
@@ -370,7 +616,11 @@ class Runtime {
     ) || null;
   }
 
-  createMaterialTextureResource(material, binding, materialIndex) {
+  createMaterialTextureResource(
+    material: RuntimeMaterialConfig,
+    binding: ShaderUniformBinding,
+    materialIndex: number
+  ): MaterialTextureResource {
     return {
       binding,
       materialIndex,
@@ -381,7 +631,7 @@ class Runtime {
     };
   }
 
-  createPlaceholderTexture() {
+  createPlaceholderTexture(): GPUTexture {
     const texture = this.device.createTexture({
       size: [1, 1],
       format: "rgba8unorm",
@@ -396,7 +646,7 @@ class Runtime {
     return texture;
   }
 
-  async loadMaterialTexture(resource) {
+  async loadMaterialTexture(resource: MaterialTextureResource): Promise<void> {
     if (typeof resource.url !== "string" || resource.url.length === 0) return;
 
     const response = await fetch(resource.url);
@@ -413,7 +663,7 @@ class Runtime {
     this.rebuildMaterialBindGroup(resource.materialIndex);
   }
 
-  createMaterialUniformBuffer(material, binding) {
+  createMaterialUniformBuffer(material: RuntimeMaterialConfig, binding: ShaderUniformBinding): GPUBuffer | null {
     if (!binding.size || !Array.isArray(binding.fields)) return null;
 
     const data = this.materialUniformData(material, binding);
@@ -425,16 +675,16 @@ class Runtime {
     return buffer;
   }
 
-  materialUniformData(material, binding) {
-    const data = new ArrayBuffer(binding.size);
+  materialUniformData(material: RuntimeMaterialConfig, binding: ShaderUniformBinding): ArrayBuffer {
+    const data = new ArrayBuffer(binding.size || 0);
     const view = new DataView(data);
-    for (const field of binding.fields) {
+    for (const field of binding.fields || []) {
       this.writeUniformField(view, field, this.materialUniformValue(material, field.name));
     }
     return data;
   }
 
-  setMaterialUniform(materialIndex, name, value) {
+  setMaterialUniform(materialIndex: number, name: string, value: UniformValue): void {
     const material = this.materials[materialIndex];
     if (!material) return;
 
@@ -443,7 +693,7 @@ class Runtime {
     this.updateMaterialUniformResources(materialIndex);
   }
 
-  updateMaterialUniformResources(materialIndex) {
+  updateMaterialUniformResources(materialIndex: number): void {
     const material = this.materials[materialIndex];
     if (!material) return;
 
@@ -457,12 +707,12 @@ class Runtime {
     }
   }
 
-  materialUniformValue(material, name) {
+  materialUniformValue(material: RuntimeMaterialConfig, name: string): UniformValue | undefined {
     const uniforms = material.uniforms || {};
     return Object.prototype.hasOwnProperty.call(uniforms, name) ? uniforms[name] : undefined;
   }
 
-  writeUniformField(view, field, value) {
+  writeUniformField(view: DataView, field: ShaderUniformField, value: UniformValue | undefined): void {
     const offset = field.offset || 0;
     if (field.type === "Float") {
       view.setFloat32(offset, Number(value || 0), true);
@@ -483,14 +733,14 @@ class Runtime {
     }
   }
 
-  writeFloatVector(view, offset, value, size) {
+  writeFloatVector(view: DataView, offset: number, value: UniformValue | undefined, size: number): void {
     const values = Array.isArray(value) ? value : [];
     for (let index = 0; index < size; index += 1) {
       view.setFloat32(offset + index * 4, Number(values[index] || 0), true);
     }
   }
 
-  writeMatrix(view, offset, value, size) {
+  writeMatrix(view: DataView, offset: number, value: UniformValue | undefined, size: number): void {
     const values = Array.isArray(value) ? value : [];
     for (let column = 0; column < size; column += 1) {
       for (let row = 0; row < size; row += 1) {
@@ -499,7 +749,7 @@ class Runtime {
     }
   }
 
-  resizeCanvas() {
+  resizeCanvas(): void {
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     const pixelWidth = Math.max(1, Math.round(this.width * dpr));
     const pixelHeight = Math.max(1, Math.round(this.height * dpr));
@@ -511,7 +761,7 @@ class Runtime {
     this.createDepthTexture(pixelWidth, pixelHeight);
   }
 
-  createDepthTexture(width, height) {
+  createDepthTexture(width: number, height: number): void {
     this.depthTexture?.destroy();
     this.depthTexture = this.device.createTexture({
       size: [width, height],
@@ -521,60 +771,70 @@ class Runtime {
     this.depthView = this.depthTexture.createView();
   }
 
-  beginFrame(color) {
-    this.clearColor = Array.isArray(color) ? color : hexToRgba(color);
+  beginFrame(color: ColorInput): void {
+    this.clearColor = this.colorValue(color);
     this.rects = [];
     this.lines = [];
     this.circles = [];
+    this.imageRects = [];
   }
 
-  colorValue(color) {
-    if (Array.isArray(color)) return color;
-    return colors[color] || (typeof color === "string" && color.startsWith("#") ? hexToRgba(color) : colors.red);
+  colorValue(color: ColorInput): RgbaTuple {
+    if (Array.isArray(color)) {
+      return [
+        Number(color[0] || 0),
+        Number(color[1] || 0),
+        Number(color[2] || 0),
+        Number(color[3] ?? 1)
+      ];
+    }
+    if (typeof color === "string") {
+      return colors[color] || (color.startsWith("#") ? hexToRgba(color) : colors.red);
+    }
+
+    return colors.red;
   }
 
-  drawRect(x, y, w, h, color) {
+  drawRect(x: number, y: number, w: number, h: number, color: ColorInput): void {
     this.rects.push({ x, y, w, h, color: this.colorValue(color) });
   }
 
-  drawCircle(x, y, radius, color) {
+  drawCircle(x: number, y: number, radius: number, color: ColorInput): void {
     this.circles.push({ x, y, radius, color: this.colorValue(color) });
   }
 
-  drawLine(x1, y1, x2, y2, width, color) {
+  drawLine(x1: number, y1: number, x2: number, y2: number, width: number, color: ColorInput): void {
     this.lines.push({ x1, y1, x2, y2, width, color: this.colorValue(color) });
   }
 
-  async loadImage(id, url) {
-    const image = new Image();
-    image.decoding = "async";
-    image.src = url;
-    await image.decode();
-    this.images.set(id, image);
+  async loadImage(id: string, url: string): Promise<string> {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`failed to load image ${url}: ${response.status}`);
+    const bitmap = await createImageBitmap(await response.blob());
+    const texture = this.device.createTexture({
+      size: [bitmap.width, bitmap.height],
+      format: "rgba8unorm",
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+    });
+    this.device.queue.copyExternalImageToTexture({ source: bitmap }, { texture }, [bitmap.width, bitmap.height]);
+    const sampler = this.device.createSampler({ magFilter: "linear", minFilter: "linear" });
+    const bindGroup = this.device.createBindGroup({
+      layout: this.imagePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: texture.createView() },
+        { binding: 1, resource: sampler }
+      ]
+    });
+    this.images.set(id, { texture, sampler, bindGroup, width: bitmap.width, height: bitmap.height });
     return id;
   }
 
-  drawImageRect(id, x, y, w, h) {
-    const image = this.images.get(id);
-    if (!image) return;
-    const offscreen = document.createElement("canvas");
-    offscreen.width = Math.max(1, Math.round(w));
-    offscreen.height = Math.max(1, Math.round(h));
-    const context = offscreen.getContext("2d");
-    if (!context) return;
-    context.drawImage(image, 0, 0, offscreen.width, offscreen.height);
-    const pixels = context.getImageData(0, 0, offscreen.width, offscreen.height).data;
-    const step = Math.max(1, Math.floor(Math.min(w, h) / 16));
-    for (let py = 0; py < offscreen.height; py += step) {
-      for (let px = 0; px < offscreen.width; px += step) {
-        const offset = (py * offscreen.width + px) * 4;
-        const color = [pixels[offset] / 255, pixels[offset + 1] / 255, pixels[offset + 2] / 255, pixels[offset + 3] / 255];
-        this.rects.push({ x: x + px, y: y + py, w: step, h: step, color });
-      }
-    }
+  drawImageRect(id: string, x: number, y: number, w: number, h: number): void {
+    if (!this.images.has(id)) return;
+    this.imageRects.push({ id, x, y, w, h });
   }
 
-  beep(frequency = 440, duration = 0.05) {
+  beep(frequency = 440, duration = 0.05): void {
     this.audioContext ||= new AudioContext();
     const osc = this.audioContext.createOscillator();
     const gain = this.audioContext.createGain();
@@ -586,7 +846,7 @@ class Runtime {
     osc.stop(this.audioContext.currentTime + duration);
   }
 
-  async loadAudio(url) {
+  async loadAudio(url: string): Promise<number> {
     this.audioContext ||= new AudioContext();
     const response = await fetch(url);
     const data = await response.arrayBuffer();
@@ -597,7 +857,7 @@ class Runtime {
     return id;
   }
 
-  playAudio(id, loop = false, volume = 1.0) {
+  playAudio(id: number, loop = false, volume = 1.0): void {
     const buffer = this.audioBuffers.get(id);
     if (!buffer) return;
 
@@ -612,37 +872,37 @@ class Runtime {
     source.start();
   }
 
-  key(code) {
+  key(code: string): boolean {
     return this.keys.has(code);
   }
 
-  keyPressed(code) {
+  keyPressed(code: string): boolean {
     return this.pressedKeys.has(code);
   }
 
-  mousePosition() {
+  mousePosition(): PointerState {
     return { x: this.mouse.x, y: this.mouse.y };
   }
 
-  touchPoints() {
+  touchPoints(): TouchState[] {
     return this.touches.map((touch) => ({ id: touch.id, x: touch.x, y: touch.y }));
   }
 
-  updateTouchState(event) {
+  updateTouchState(event: TouchEvent): void {
     const rect = this.canvas.getBoundingClientRect();
-    this.touches = Array.from(event.touches).map((touch) => ({
+    this.touches = Array.from<Touch>(event.touches).map((touch) => ({
       id: touch.identifier,
       x: touch.clientX - rect.left,
       y: touch.clientY - rect.top
     }));
   }
 
-  drawCube(dt, phong) {
+  drawCube(dt: number, phong: boolean): void {
     this.angle += dt;
     this.cube = { phong };
   }
 
-  setupPong() {
+  setupPong(): void {
     this.pong = {
       paddleY: this.height / 2 - 45,
       ballX: this.width / 2,
@@ -656,9 +916,10 @@ class Runtime {
     ).catch((error) => console.warn(error));
   }
 
-  drawPong(dt) {
+  drawPong(dt: number): void {
     if (!this.pong) this.setupPong();
     const p = this.pong;
+    if (!p) return;
     if (this.keys.has("ArrowUp")) p.paddleY -= 320 * dt;
     if (this.keys.has("ArrowDown")) p.paddleY += 320 * dt;
     p.paddleY = Math.max(10, Math.min(this.height - 100, p.paddleY));
@@ -687,7 +948,7 @@ class Runtime {
     }
   }
 
-  setupSprites(count) {
+  setupSprites(count: number): void {
     this.sprites = Array.from({ length: count }, (_, i) => ({
       x: (i * 37) % this.width,
       y: (i * 53) % this.height,
@@ -696,7 +957,7 @@ class Runtime {
     }));
   }
 
-  drawSprites(dt) {
+  drawSprites(dt: number): void {
     if (this.sprites.length === 0) this.setupSprites(5000);
     for (let i = 0; i < this.sprites.length; i += 1) {
       const sprite = this.sprites[i];
@@ -705,7 +966,7 @@ class Runtime {
     }
   }
 
-  setupParticles(count) {
+  setupParticles(count: number): void {
     this.particles = Array.from({ length: count }, (_, i) => ({
       x: this.width / 2,
       y: this.height / 2,
@@ -716,7 +977,7 @@ class Runtime {
     }));
   }
 
-  drawParticles(dt) {
+  drawParticles(dt: number): void {
     if (this.particles.length === 0) this.setupParticles(1200);
     for (const p of this.particles) {
       p.life += dt * 0.45;
@@ -732,7 +993,7 @@ class Runtime {
     }
   }
 
-  drawPost(dt) {
+  drawPost(dt: number): void {
     this.angle += dt;
     for (let i = 0; i < 64; i += 1) {
       const t = i / 64;
@@ -743,7 +1004,7 @@ class Runtime {
     this.drawRect(this.width * 0.18, this.height * 0.2, this.width * 0.64, this.height * 0.12, "white");
   }
 
-  setupVoxels() {
+  setupVoxels(): void {
     this.voxels = [];
     for (let z = 0; z < 8; z += 1) {
       for (let x = 0; x < 14; x += 1) {
@@ -753,7 +1014,7 @@ class Runtime {
     }
   }
 
-  drawVoxels(dt) {
+  drawVoxels(dt: number): void {
     if (this.voxels.length === 0) this.setupVoxels();
     this.angle += dt * 0.2;
     const scale = 18;
@@ -764,11 +1025,11 @@ class Runtime {
     }
   }
 
-  endFrame() {
+  endFrame(): void {
     window.__spwglFrameCount = (window.__spwglFrameCount || 0) + 1;
-    window.__spwglLastDrawCount = this.rects.length + this.lines.length + this.circles.length + (this.cube ? 1 : 0);
+    window.__spwglLastDrawCount = this.rects.length + this.lines.length + this.circles.length + this.imageRects.length + (this.cube ? 1 : 0);
     const encoder = this.device.createCommandEncoder();
-    const passDescriptor = {
+    const passDescriptor: GPURenderPassDescriptor = {
       colorAttachments: [{
         view: this.context.getCurrentTexture().createView(),
         clearValue: {
@@ -794,10 +1055,25 @@ class Runtime {
     const vertices = this.shapeVertices();
     if (vertices.length > 0) {
       const buffer = this.ensureRectBuffer(vertices.byteLength);
-      this.device.queue.writeBuffer(buffer, 0, vertices);
+      this.device.queue.writeBuffer(buffer, 0, vertices as unknown as GPUAllowSharedBufferSource);
       pass.setPipeline(this.pipeline);
       pass.setVertexBuffer(0, buffer);
       pass.draw(vertices.length / 6);
+    }
+
+    if (this.imageRects.length > 0) {
+      const buffer = this.ensureImageBuffer(6 * 4 * Float32Array.BYTES_PER_ELEMENT);
+      pass.setPipeline(this.imagePipeline);
+      pass.setVertexBuffer(0, buffer);
+      for (const imageRect of this.imageRects) {
+        const image = this.images.get(imageRect.id);
+        if (!image) continue;
+
+        const vertices = this.imageRectVertices(imageRect);
+        this.device.queue.writeBuffer(buffer, 0, vertices as unknown as GPUAllowSharedBufferSource);
+        pass.setBindGroup(0, image.bindGroup);
+        pass.draw(6);
+      }
     }
 
     if (this.cube) {
@@ -825,7 +1101,7 @@ class Runtime {
     this.pressedKeys.clear();
   }
 
-  createRectPipeline() {
+  createRectPipeline(): GPURenderPipeline {
     const shader = this.device.createShaderModule({
       code: `
         struct VertexOut {
@@ -875,19 +1151,80 @@ class Runtime {
     });
   }
 
-  cubeVertexBufferLayout(inputs = null) {
-    const allAttributes = [
+  createImagePipeline(): GPURenderPipeline {
+    const shader = this.device.createShaderModule({
+      code: `
+        struct VertexOut {
+          @builtin(position) position: vec4<f32>,
+          @location(0) uv: vec2<f32>,
+        };
+
+        @group(0) @binding(0) var image_texture: texture_2d<f32>;
+        @group(0) @binding(1) var image_sampler: sampler;
+
+        @vertex
+        fn vs_main(@location(0) position: vec2<f32>, @location(1) uv: vec2<f32>) -> VertexOut {
+          var out: VertexOut;
+          out.position = vec4<f32>(position, 0.0, 1.0);
+          out.uv = uv;
+          return out;
+        }
+
+        @fragment
+        fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+          return textureSample(image_texture, image_sampler, in.uv);
+        }
+      `
+    });
+
+    return this.device.createRenderPipeline({
+      layout: "auto",
+      vertex: {
+        module: shader,
+        entryPoint: "vs_main",
+        buffers: [{
+          arrayStride: 16,
+          attributes: [
+            { shaderLocation: 0, offset: 0, format: "float32x2" },
+            { shaderLocation: 1, offset: 8, format: "float32x2" }
+          ]
+        }]
+      },
+      fragment: {
+        module: shader,
+        entryPoint: "fs_main",
+        targets: [{
+          format: this.format,
+          blend: {
+            color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+            alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" }
+          }
+        }]
+      },
+      primitive: { topology: "triangle-list" },
+      depthStencil: {
+        format: "depth24plus",
+        depthWriteEnabled: false,
+        depthCompare: "always"
+      }
+    });
+  }
+
+  cubeVertexBufferLayout(inputs: readonly ShaderInput[] | null = null): GPUVertexBufferLayout {
+    const allAttributes: GPUVertexAttribute[] = [
       { shaderLocation: 0, offset: 0, format: "float32x3" },
       { shaderLocation: 1, offset: 12, format: "float32x3" },
       { shaderLocation: 2, offset: 24, format: "float32x4" }
     ];
     const attributes = Array.isArray(inputs)
-      ? inputs.map((input) => allAttributes.find((attribute) => attribute.shaderLocation === input.location)).filter(Boolean)
+      ? inputs
+        .map((input) => allAttributes.find((attribute) => attribute.shaderLocation === input.location))
+        .filter((attribute): attribute is GPUVertexAttribute => Boolean(attribute))
       : allAttributes;
     return { arrayStride: 40, attributes };
   }
 
-  createCubePipeline() {
+  createCubePipeline(): GPURenderPipeline {
     const shader = this.device.createShaderModule({
       code: `
         struct Params {
@@ -966,7 +1303,7 @@ class Runtime {
     });
   }
 
-  createCubeBuffer() {
+  createCubeBuffer(): GPUBuffer {
     const c = {
       r: [0.95, 0.15, 0.12, 1],
       g: [0.1, 0.7, 0.35, 1],
@@ -983,7 +1320,7 @@ class Runtime {
       [[ 1,-1, 1], [ 1,-1,-1], [ 1, 1,-1], [ 1, 1, 1], [1,0,0], c.m],
       [[-1,-1,-1], [-1,-1, 1], [-1, 1, 1], [-1, 1,-1], [-1,0,0], c.w]
     ];
-    const data = [];
+    const data: number[] = [];
     for (const face of faces) {
       const [a, b, c0, d, n, color] = face;
       for (const p of [a, b, c0, a, c0, d]) data.push(...p, ...n, ...color);
@@ -997,8 +1334,8 @@ class Runtime {
     return buffer;
   }
 
-  createMeshBuffer(mesh) {
-    const data = [];
+  createMeshBuffer(mesh: SpwglMeshConfig): MeshResource | null {
+    const data: number[] = [];
     const positions = mesh.positions || [];
     const normals = mesh.normals || [];
     const indices = mesh.indices || [];
@@ -1021,7 +1358,7 @@ class Runtime {
     return { buffer, vertexCount: indices.length };
   }
 
-  ensureRectBuffer(byteLength) {
+  ensureRectBuffer(byteLength: number): GPUBuffer {
     if (this.rectBuffer && this.rectBufferCapacity >= byteLength) return this.rectBuffer;
 
     this.rectBufferCapacity = Math.max(byteLength, this.rectBufferCapacity * 2, 4096);
@@ -1032,8 +1369,19 @@ class Runtime {
     return this.rectBuffer;
   }
 
-  shapeVertices() {
-    const data = [];
+  ensureImageBuffer(byteLength: number): GPUBuffer {
+    if (this.imageBuffer && this.imageBufferCapacity >= byteLength) return this.imageBuffer;
+
+    this.imageBufferCapacity = Math.max(byteLength, this.imageBufferCapacity * 2, 384);
+    this.imageBuffer = this.device.createBuffer({
+      size: this.imageBufferCapacity,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+    });
+    return this.imageBuffer;
+  }
+
+  shapeVertices(): Float32Array {
+    const data: number[] = [];
     for (const rect of this.rects) {
       this.pushRectVertices(data, rect.x, rect.y, rect.w, rect.h, rect.color);
     }
@@ -1046,7 +1394,7 @@ class Runtime {
     return new Float32Array(data);
   }
 
-  pushRectVertices(data, x, y, w, h, color) {
+  pushRectVertices(data: number[], x: number, y: number, w: number, h: number, color: RgbaTuple): void {
     const x0 = (x / this.width) * 2 - 1;
     const x1 = ((x + w) / this.width) * 2 - 1;
     const y0 = 1 - (y / this.height) * 2;
@@ -1061,7 +1409,7 @@ class Runtime {
     );
   }
 
-  pushLineVertices(data, line) {
+  pushLineVertices(data: number[], line: LineCommand): void {
     const dx = line.x2 - line.x1;
     const dy = line.y2 - line.y1;
     const length = Math.hypot(dx, dy);
@@ -1069,7 +1417,7 @@ class Runtime {
 
     const nx = (-dy / length) * line.width * 0.5;
     const ny = (dx / length) * line.width * 0.5;
-    const points = [
+    const points: Vec2Tuple[] = [
       [line.x1 + nx, line.y1 + ny],
       [line.x2 + nx, line.y2 + ny],
       [line.x2 - nx, line.y2 - ny],
@@ -1078,9 +1426,9 @@ class Runtime {
     this.pushTrianglePoints(data, [points[0], points[1], points[2], points[0], points[2], points[3]], line.color);
   }
 
-  pushCircleVertices(data, circle) {
+  pushCircleVertices(data: number[], circle: CircleCommand): void {
     const segments = Math.max(12, Math.ceil(circle.radius * 0.75));
-    const center = [circle.x, circle.y];
+    const center: Vec2Tuple = [circle.x, circle.y];
     for (let i = 0; i < segments; i += 1) {
       const a0 = (Math.PI * 2 * i) / segments;
       const a1 = (Math.PI * 2 * (i + 1)) / segments;
@@ -1092,18 +1440,36 @@ class Runtime {
     }
   }
 
-  pushTrianglePoints(data, points, color) {
+  pushTrianglePoints(data: number[], points: Vec2Tuple[], color: RgbaTuple): void {
     for (const [x, y] of points) {
       data.push((x / this.width) * 2 - 1, 1 - (y / this.height) * 2, color[0], color[1], color[2], color[3]);
     }
   }
+
+  imageRectVertices(rect: ImageCommand): Float32Array {
+    const x0 = (rect.x / this.width) * 2 - 1;
+    const x1 = ((rect.x + rect.w) / this.width) * 2 - 1;
+    const y0 = 1 - (rect.y / this.height) * 2;
+    const y1 = 1 - ((rect.y + rect.h) / this.height) * 2;
+    return new Float32Array([
+      x0, y0, 0, 0,
+      x1, y0, 1, 0,
+      x1, y1, 1, 1,
+      x0, y0, 0, 0,
+      x1, y1, 1, 1,
+      x0, y1, 0, 1
+    ]);
+  }
 }
 
-const main = async () => {
+const main = async (): Promise<void> => {
   installHotReload();
   if (!navigator.gpu) {
     showOverlay(webgpuOverlay, "WebGPU is required");
     return;
+  }
+  if (!(canvas instanceof HTMLCanvasElement)) {
+    throw new Error("spwgl canvas is unavailable");
   }
 
   const adapter = await navigator.gpu.requestAdapter();
@@ -1113,24 +1479,26 @@ const main = async () => {
   if (!context) throw new Error("WebGPU canvas context is unavailable");
   const format = navigator.gpu.getPreferredCanvasFormat();
   context.configure({ device, format, alphaMode: "premultiplied" });
-  const buildMetadata = await fetchOptionalJson("./spwgl-build.json");
+  const buildMetadata = await fetchOptionalJson<BuildMetadata>("./spwgl-build.json");
   const generatedShaders = await loadGeneratedShaders(device);
 
   const runtime = new Runtime(canvas, device, context, format, generatedShaders);
-  if (typeof appModule.setupApp === "function") {
-    appModule.setupApp(runtime);
-  } else if (typeof appModule.default === "function") {
+  if (typeof typedAppModule.setupApp === "function") {
+    typedAppModule.setupApp(runtime);
+  } else if (typeof typedAppModule.default === "function") {
     globalThis.__spwglBridge = { runtime };
-    const wasmApp = await appModule.default();
+    const wasmApp = await typedAppModule.default();
     const setupExport = wasmEntry(buildMetadata, "spwgl_setup", "_spwgl_setup");
     const frameExport = wasmEntry(buildMetadata, "spwgl_frame", "_spwgl_frame");
-    if (typeof wasmApp[setupExport] === "function" && typeof wasmApp[frameExport] === "function") {
-      wasmApp[setupExport]();
+    const setup = wasmApp[setupExport];
+    const frame = wasmApp[frameExport];
+    if (typeof setup === "function" && typeof frame === "function") {
+      (setup as () => void)();
       let previous = performance.now();
-      const tick = (now) => {
+      const tick = (now: number): void => {
         const dt = Math.min((now - previous) / 1000, MAX_DT);
         previous = now;
-        wasmApp[frameExport](dt);
+        (frame as (dt: number) => void)(dt);
         requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
@@ -1141,16 +1509,16 @@ const main = async () => {
     throw new Error("app.js does not expose a spwgl entrypoint");
   }
   let previous = performance.now();
-  const tick = (now) => {
+  const tick = (now: number): void => {
     const dt = Math.min((now - previous) / 1000, MAX_DT);
     previous = now;
-    appModule.frame(runtime, dt);
+    typedAppModule.frame?.(runtime, dt);
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
 };
 
-main().catch((error) => {
+main().catch((error: unknown) => {
   console.error(error);
-  showOverlay(runtimeOverlay, error.message || String(error));
+  showOverlay(runtimeOverlay, error instanceof Error ? error.message : String(error));
 });

@@ -12,7 +12,8 @@ class HTMLPackagerTest < Minitest::Test
       runtime = File.read(File.join(dir, "spwgl-rt.js"))
 
       assert_includes runtime, "const MAX_DT = 0.05;"
-      assert_includes runtime, "Math.min((now - previous) / 1000, MAX_DT)"
+      assert_includes runtime, "Math.min((now - previous"
+      assert_includes runtime, "MAX_DT"
       assert_includes runtime, "ensureRectBuffer(vertices.byteLength)"
       assert_includes runtime, "this.rectBufferCapacity"
     end
@@ -46,8 +47,9 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "devicePixelRatio"
       assert_includes runtime, "this.materials = []"
       assert_includes runtime, "this.meshes = []"
-      assert_includes runtime, "this.materials = Array.isArray(config.materials) ? config.materials : []"
-      assert_includes runtime, "this.meshes = Array.isArray(config.meshes) ? config.meshes : []"
+      assert_includes runtime, "this.materials = Array.isArray(config.materials)"
+      assert_includes runtime, "config.materials.map"
+      assert_includes runtime, "this.meshes = Array.isArray(config.meshes) ? [...config.meshes] : []"
       assert_includes runtime, "prepareMeshResources()"
       assert_includes runtime, "createMeshBuffer(mesh)"
       assert_includes runtime, "this.cubeVertexCount = 36"
@@ -55,10 +57,12 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "shaderManifestEntry(className)"
       assert_includes runtime, "materialShaders(material)"
       assert_includes runtime, "Material shader not found"
-      assert_includes runtime, "this.materialResources = new Map()"
-      assert_includes runtime, "this.materialTextureResources = new Map()"
-      assert_includes runtime, "this.materialPipelines = new Map()"
-      assert_includes runtime, "this.materialBindGroups = new Map()"
+      assert_includes runtime, "this.materialResources ="
+      assert_includes runtime, "this.materialTextureResources ="
+      assert_includes runtime, "this.materialPipelines ="
+      assert_includes runtime, "this.materialBindGroups ="
+      assert_includes runtime, "this.imageRects = []"
+      assert_includes runtime, "this.imagePipeline = this.createImagePipeline()"
       assert_includes runtime, "prepareMaterialResources()"
       assert_includes runtime, "prepareMaterialPipelines()"
       assert_includes runtime, "createMaterialUniformBuffer(material, binding)"
@@ -67,6 +71,11 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "async loadMaterialTexture(resource)"
       assert_includes runtime, "this.loadMaterialTexture(resource).catch"
       assert_includes runtime, "copyExternalImageToTexture"
+      assert_includes runtime, "createImagePipeline()"
+      assert_includes runtime, "textureSample(image_texture, image_sampler, in.uv)"
+      assert_includes runtime, "this.imageRects.push({ id, x, y, w, h })"
+      assert_includes runtime, "imageRectVertices(imageRect)"
+      refute_includes runtime, "getImageData"
       assert_includes runtime, "writeUniformField(view, field, this.materialUniformValue(material, field.name))"
       assert_includes runtime, "dirty: false"
       assert_includes runtime, "setMaterialUniform(materialIndex, name, value)"
@@ -104,8 +113,9 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "globalThis.__spwglBridge = { runtime }"
       assert_includes runtime, 'fetchOptionalJson("./spwgl-build.json")'
       assert_includes runtime, 'wasmEntry(buildMetadata, "spwgl_setup", "_spwgl_setup")'
-      assert_includes runtime, "wasmApp[setupExport]()"
-      assert_includes runtime, "wasmApp[frameExport](dt)"
+      assert_includes runtime, "const setup = wasmApp[setupExport]"
+      assert_includes runtime, "const frame = wasmApp[frameExport]"
+      assert_includes runtime, "frame(dt)"
       refute_includes runtime, "__spwglRuntime"
     end
   end
@@ -137,7 +147,7 @@ class HTMLPackagerTest < Minitest::Test
       Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
       runtime = File.read(File.join(dir, "spwgl-rt.js"))
 
-      assert_includes runtime, "this.pressedKeys = new Set()"
+      assert_includes runtime, "this.pressedKeys ="
       assert_includes runtime, "this.touches = []"
       assert_includes runtime, "keyPressed(code)"
       assert_includes runtime, "mousePosition()"
@@ -153,9 +163,9 @@ class HTMLPackagerTest < Minitest::Test
       Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
       runtime = File.read(File.join(dir, "spwgl-rt.js"))
 
-      assert_includes runtime, "this.audioBuffers = new Map()"
+      assert_includes runtime, "this.audioBuffers ="
       assert_includes runtime, "async loadAudio(url)"
-      assert_includes runtime, "playAudio(id, loop = false, volume = 1.0)"
+      assert_includes runtime, "playAudio(id, loop = false, volume = 1)"
       assert_includes runtime, "decodeAudioData(data)"
     end
   end

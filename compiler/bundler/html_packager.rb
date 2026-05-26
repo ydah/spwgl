@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 
 require "fileutils"
+require "open3"
+require "tmpdir"
 
 module Spwgl
   module Bundler
@@ -43,11 +45,29 @@ module Spwgl
       end
 
       def runtime_js
-        File.read(runtime_source_path)
+        Dir.mktmpdir("spwgl-runtime") do |dir|
+          output_path = File.join(dir, "spwgl-rt.js")
+          stdout, stderr, status = Open3.capture3(esbuild_path, runtime_source_path, "--format=esm", "--outfile=#{output_path}")
+          raise "failed to build WebGPU runtime:\n#{stdout}#{stderr}" unless status.success?
+
+          File.read(output_path)
+        end
       end
 
       def runtime_source_path
         File.expand_path("../../runtime/js/webgpu_runtime.ts", __dir__)
+      end
+
+      def esbuild_path
+        native = Dir.glob(File.expand_path("../../node_modules/@esbuild/*/bin/esbuild", __dir__)).find do |candidate|
+          File.executable?(candidate)
+        end
+        return native if native
+
+        path = File.expand_path("../../node_modules/.bin/esbuild", __dir__)
+        return path if File.executable?(path)
+
+        "esbuild"
       end
 
       def escape_html(text)
