@@ -9,6 +9,7 @@ dist = File.join(root, "dist")
 port = Integer(ENV.fetch("PORT", "3000"))
 watch = ARGV.include?("--watch")
 metadata_path = File.join(dist, "spwgl-build.json")
+DEBOUNCE_SECONDS = 0.2
 
 unless Dir.exist?(dist)
   warn "dist/ does not exist. Run bin/spwgl build <app.rb> first."
@@ -65,7 +66,9 @@ if watch
       current = source_mtime(sources)
       next unless current > last_seen
 
-      last_seen = current
+      sleep DEBOUNCE_SECONDS
+      sources = watch_sources(metadata_path)
+      last_seen = source_mtime(sources)
       ok = system(File.join(root, "bin", "spwgl"), "build", source)
       warn "watch rebuild failed for #{source}" unless ok
       last_seen = source_mtime(watch_sources(metadata_path))
