@@ -46,6 +46,9 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "devicePixelRatio"
       assert_includes runtime, "this.materials = []"
       assert_includes runtime, "this.materials = Array.isArray(config.materials) ? config.materials : []"
+      assert_includes runtime, "shaderManifestEntry(className)"
+      assert_includes runtime, "materialShaders(material)"
+      assert_includes runtime, "Material shader not found"
     end
   end
 

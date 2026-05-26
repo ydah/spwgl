@@ -195,9 +195,33 @@ module Spwgl
               this.width = config.width || 800;
               this.height = config.height || 600;
               this.materials = Array.isArray(config.materials) ? config.materials : [];
+              this.reportMaterialShaderDiagnostics();
               this.canvas.style.width = `${this.width}px`;
               this.canvas.style.height = `${this.height}px`;
               this.resizeCanvas();
+            }
+
+            shaderManifestEntry(className) {
+              const shaders = this.generatedShaders?.manifest?.shaders;
+              if (!className || !Array.isArray(shaders)) return null;
+              return shaders.find((shader) => shader.class_name === className) || null;
+            }
+
+            materialShaders(material) {
+              return {
+                vertex: this.shaderManifestEntry(material.vertex),
+                fragment: this.shaderManifestEntry(material.fragment)
+              };
+            }
+
+            reportMaterialShaderDiagnostics() {
+              const missing = [];
+              for (const material of this.materials) {
+                const shaders = this.materialShaders(material);
+                if (material.vertex && !shaders.vertex) missing.push(`vertex ${material.vertex}`);
+                if (material.fragment && !shaders.fragment) missing.push(`fragment ${material.fragment}`);
+              }
+              if (missing.length > 0) showOverlay(runtimeOverlay, `Material shader not found:\\n${missing.join("\\n")}`);
             }
 
             resizeCanvas() {
