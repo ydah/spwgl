@@ -26,6 +26,7 @@ class ShaderManifestTest < Minitest::Test
     shader = manifest.fetch(:shaders).first
     assert_equal "TextureFS", shader.fetch(:class_name)
     assert_equal :fragment, shader.fetch(:stage)
+    assert_match %r{/shader\.rb\z}, shader.fetch(:source_path)
     assert_equal "texture_fs_main", shader.fetch(:entry)
     assert_equal({ name: :uv, wgsl_name: "uv", type: "Vec2", location: 0 }, shader.fetch(:inputs).first)
     assert_equal({ name: :color, wgsl_name: "color", type: "Color", location: 0 }, shader.fetch(:outputs).first)

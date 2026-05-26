@@ -38,6 +38,7 @@ module Spwgl
         {
           class_name: shader.class_name,
           stage: shader.stage,
+          source_path: shader.source_path,
           entry: entry_name(shader),
           inputs: declarations(shader.inputs),
           outputs: declarations(shader.outputs),
