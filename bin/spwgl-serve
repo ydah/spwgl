@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 
 require "json"
+require "fileutils"
 require "webrick"
 
 root = File.expand_path("..", __dir__)
@@ -9,6 +10,7 @@ dist = File.join(root, "dist")
 port = Integer(ENV.fetch("PORT", "3000"))
 watch = ARGV.include?("--watch")
 metadata_path = File.join(dist, "spwgl-build.json")
+build_error_path = File.join(dist, "spwgl-build-error.txt")
 DEBOUNCE_SECONDS = 0.2
 
 unless Dir.exist?(dist)
@@ -31,7 +33,8 @@ WEBrick::HTTPUtils::DefaultMimeTypes["js"] = "text/javascript; charset=utf-8"
 server.mount_proc("/__spwgl_mtime") do |_request, response|
   response["Content-Type"] = "application/json"
   timestamp = Dir.glob(File.join(dist, "**", "*")).select { |path| File.file?(path) }.map { |path| File.mtime(path).to_f }.max || 0.0
-  response.body = JSON.generate({ mtime: timestamp, watch: watch })
+  error = File.exist?(build_error_path) ? File.read(build_error_path) : nil
+  response.body = JSON.generate({ mtime: timestamp, watch: watch, error: error })
 end
 
 def build_metadata(metadata_path)
@@ -70,7 +73,13 @@ if watch
       sources = watch_sources(metadata_path)
       last_seen = source_mtime(sources)
       ok = system(File.join(root, "bin", "spwgl"), "build", source)
-      warn "watch rebuild failed for #{source}" unless ok
+      if ok
+        FileUtils.rm_f(build_error_path)
+      else
+        message = "watch rebuild failed for #{source}"
+        File.write(build_error_path, message)
+        warn message
+      end
       last_seen = source_mtime(watch_sources(metadata_path))
     end
   end

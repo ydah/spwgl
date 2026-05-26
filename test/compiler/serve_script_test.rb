@@ -34,6 +34,16 @@ class ServeScriptTest < Minitest::Test
     assert_operator script.index("sleep DEBOUNCE_SECONDS"), :<, script.index('system(File.join(root, "bin", "spwgl"), "build", source)')
   end
 
+  def test_watch_rebuild_error_is_reported_to_dev_endpoint
+    script = File.read(script_path)
+
+    assert_includes script, 'build_error_path = File.join(dist, "spwgl-build-error.txt")'
+    assert_includes script, "error = File.exist?(build_error_path) ? File.read(build_error_path) : nil"
+    assert_includes script, "JSON.generate({ mtime: timestamp, watch: watch, error: error })"
+    assert_includes script, "File.write(build_error_path, message)"
+    assert_includes script, "FileUtils.rm_f(build_error_path)"
+  end
+
   private
 
   def script_path

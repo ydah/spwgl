@@ -76,6 +76,10 @@ module Spwgl
                 if (!response.ok) return;
                 const payload = await response.json();
                 if (!payload.watch) return;
+                if (payload.error) {
+                  showOverlay(runtimeOverlay, payload.error);
+                  return;
+                }
                 if (baseline === null) {
                   baseline = payload.mtime;
                   return;

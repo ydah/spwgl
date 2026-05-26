@@ -59,6 +59,16 @@ class HTMLPackagerTest < Minitest::Test
     end
   end
 
+  def test_embedded_runtime_reports_watch_build_errors
+    Dir.mktmpdir do |dir|
+      Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
+      runtime = File.read(File.join(dir, "spwgl-rt.js"))
+
+      assert_includes runtime, "if (payload.error) {"
+      assert_includes runtime, "showOverlay(runtimeOverlay, payload.error);"
+    end
+  end
+
   def test_embedded_runtime_creates_depth_buffer_for_cube_pipeline
     Dir.mktmpdir do |dir|
       Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
