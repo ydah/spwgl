@@ -170,6 +170,28 @@ class WGSLBackendTest < Minitest::Test
     assert_includes wgsl, "let d = max(dot(n, l), 0.0);"
   end
 
+  def test_generates_matrix_constructors
+    wgsl = compile(<<~RUBY)
+      class MatrixCtorFS < Spwgl::FragmentShader
+        fs_in :normal, Vec3
+        fs_out :color, Color
+
+        def main
+          m = Mat3.new(
+            1.0, 0.0, 0.0,
+            0.0, 1.0, 0.0,
+            0.0, 0.0, 1.0
+          )
+          transformed = m * normal
+          color = Color.rgba(transformed.x, transformed.y, transformed.z, 1.0)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "let m = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);"
+    assert_includes wgsl, "let transformed = (m * normal);"
+  end
+
   def test_generates_float_clamp
     wgsl = compile(<<~RUBY)
       class ClampFS < Spwgl::FragmentShader

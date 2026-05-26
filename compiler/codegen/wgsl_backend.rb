@@ -193,6 +193,8 @@ module Spwgl
         when ["Vec2", :new] then "vec2<f32>(#{float_args(node).join(', ')})"
         when ["Vec3", :new] then "vec3<f32>(#{float_args(node).join(', ')})"
         when ["Vec4", :new] then "vec4<f32>(#{float_args(node).join(', ')})"
+        when ["Mat3", :new] then "mat3x3<f32>(#{float_args(node).join(', ')})"
+        when ["Mat4", :new] then "mat4x4<f32>(#{float_args(node).join(', ')})"
         when ["Color", :new], ["Color", :rgba] then "vec4<f32>(#{float_args(node).join(', ')})"
         when ["Color", :rgb] then "vec4<f32>(#{float_args(node).join(', ')}, 1.0)"
         when ["Float", :max] then "max(#{args.join(', ')})"

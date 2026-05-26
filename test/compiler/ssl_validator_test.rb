@@ -147,6 +147,7 @@ class SSLValidatorTest < Minitest::Test
 
         def main
           c = Vec2.new(1.0)
+          m = Mat3.new(1.0)
           d = Vec2.new(1.0, 2.0).cross(Vec2.new(3.0, 4.0))
           color = Color.hex("#xyz")
         end
@@ -155,6 +156,7 @@ class SSLValidatorTest < Minitest::Test
 
     messages = Spwgl::Analyzer::TypeInference.infer_shader(shader).errors.map(&:message)
     assert messages.any? { |message| message.include?("new expects (Float, Float)") }
+    assert messages.any? { |message| message.include?("new expects (Float, Float, Float, Float, Float, Float, Float, Float, Float)") }
     assert messages.any? { |message| message.include?("unsupported call Vec2.cross") }
     assert_includes messages, "Color.hex expects RRGGBB or RRGGBBAA"
   end

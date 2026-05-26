@@ -133,6 +133,8 @@ module Spwgl
                    when ["Vec2", :new] then infer_constructor(node, "Vec2", argument_types, [%w[Float Float]])
                    when ["Vec3", :new] then infer_constructor(node, "Vec3", argument_types, [%w[Float Float Float]])
                    when ["Vec4", :new] then infer_constructor(node, "Vec4", argument_types, [%w[Float Float Float Float], %w[Vec3 Float]])
+                   when ["Mat3", :new] then infer_constructor(node, "Mat3", argument_types, [Array.new(9, "Float")])
+                   when ["Mat4", :new] then infer_constructor(node, "Mat4", argument_types, [Array.new(16, "Float")])
                    when ["Color", :new] then infer_constructor(node, "Color", argument_types, [%w[Float Float Float Float], %w[Vec3 Float]])
                    when ["Color", :rgb] then infer_constructor(node, "Color", argument_types, [%w[Float Float Float]])
                    when ["Color", :rgba] then infer_constructor(node, "Color", argument_types, [%w[Float Float Float Float]])
