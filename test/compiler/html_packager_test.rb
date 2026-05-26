@@ -53,6 +53,9 @@ class HTMLPackagerTest < Minitest::Test
       runtime = File.read(File.join(dir, "spwgl-rt.js"))
 
       assert_includes runtime, 'fetch("./shaders.wgsl"'
+      assert_includes runtime, 'fetchOptionalJson("./shader_manifest.json")'
+      assert_includes runtime, "this.generatedShaders = generatedShaders"
+      assert_includes runtime, "new Runtime(canvas, device, context, format, generatedShaders)"
       assert_includes runtime, "getCompilationInfo"
       assert_includes runtime, "Shader compilation diagnostics"
       assert_includes runtime, "showOverlay(runtimeOverlay"

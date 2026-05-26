@@ -99,34 +99,44 @@ module Spwgl
             overlay.textContent = message;
           };
 
-          const validateGeneratedShaders = async (device) => {
+          const fetchOptionalJson = async (url) => {
+            const response = await fetch(url, { cache: "no-store" });
+            if (response.status === 404) return null;
+            if (!response.ok) throw new Error(`failed to load ${url}: ${response.status}`);
+            return response.json();
+          };
+
+          const loadGeneratedShaders = async (device) => {
             const response = await fetch("./shaders.wgsl", { cache: "no-store" });
-            if (response.status === 404) return;
+            if (response.status === 404) return { code: "", manifest: null, module: null };
             if (!response.ok) throw new Error(`failed to load shaders.wgsl: ${response.status}`);
 
             const code = await response.text();
-            if (code.trim().length === 0) return;
+            const manifest = await fetchOptionalJson("./shader_manifest.json");
+            if (code.trim().length === 0) return { code, manifest, module: null };
 
             const module = device.createShaderModule({ code });
-            if (typeof module.getCompilationInfo !== "function") return;
+            if (typeof module.getCompilationInfo !== "function") return { code, manifest, module };
 
             const info = await module.getCompilationInfo();
             const messages = info.messages.filter((message) => message.type === "error" || message.type === "warning");
-            if (messages.length === 0) return;
+            if (messages.length === 0) return { code, manifest, module };
 
             const text = messages.map((message) => {
               const line = message.lineNum ? `${message.lineNum}:${message.linePos || 0}` : "?:?";
               return `${message.type} ${line} ${message.message}`;
             }).join("\\n");
             showOverlay(runtimeOverlay, `Shader compilation diagnostics:\\n${text}`);
+            return { code, manifest, module };
           };
 
           class Runtime {
-            constructor(canvas, device, context, format) {
+            constructor(canvas, device, context, format, generatedShaders) {
               this.canvas = canvas;
               this.device = device;
               this.context = context;
               this.format = format;
+              this.generatedShaders = generatedShaders || { code: "", manifest: null, module: null };
               this.width = 800;
               this.height = 600;
               this.depthTexture = null;
@@ -748,9 +758,9 @@ module Spwgl
             if (!context) throw new Error("WebGPU canvas context is unavailable");
             const format = navigator.gpu.getPreferredCanvasFormat();
             context.configure({ device, format, alphaMode: "premultiplied" });
-            await validateGeneratedShaders(device);
+            const generatedShaders = await loadGeneratedShaders(device);
 
-            const runtime = new Runtime(canvas, device, context, format);
+            const runtime = new Runtime(canvas, device, context, format, generatedShaders);
             if (typeof appModule.setupApp === "function") {
               appModule.setupApp(runtime);
             } else if (typeof appModule.default === "function") {
