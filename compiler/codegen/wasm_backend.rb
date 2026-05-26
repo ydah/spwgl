@@ -269,13 +269,13 @@ module Spwgl
       def js_command_calls(metadata)
         calls = []
         metadata.rects.each do |rect|
-          calls << "runtime.drawRect(#{rect.x}, #{rect.y}, #{rect.w}, #{rect.h}, #{rect.color.inspect});"
+          calls << "runtime.drawRect(#{rect.x}, #{rect.y}, #{rect.w}, #{rect.h}, #{JSON.generate(rect.color)});"
         end
         metadata.circles.each do |circle|
-          calls << "runtime.drawCircle(#{circle.x}, #{circle.y}, #{circle.radius}, #{circle.color.inspect});"
+          calls << "runtime.drawCircle(#{circle.x}, #{circle.y}, #{circle.radius}, #{JSON.generate(circle.color)});"
         end
         metadata.lines.each do |line|
-          calls << "runtime.drawLine(#{line.x1}, #{line.y1}, #{line.x2}, #{line.y2}, #{line.width}, #{line.color.inspect});"
+          calls << "runtime.drawLine(#{line.x1}, #{line.y1}, #{line.x2}, #{line.y2}, #{line.width}, #{JSON.generate(line.color)});"
         end
         calls.join("\n            ")
       end

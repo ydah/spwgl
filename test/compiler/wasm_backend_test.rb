@@ -78,7 +78,7 @@ class WasmBackendTest < Minitest::Test
       NoToolchainBackend.new(root: dir).build(input, dist)
       app_js = File.read(File.join(dist, "app.js"))
 
-      assert_includes app_js, "runtime.drawRect(1, 2, 3, 4, [1.0, 0.0, 0.5019607843137255, 1.0]);"
+      assert_includes app_js, "runtime.drawRect(1, 2, 3, 4, [1.0,0.0,0.5019607843137255,1.0]);"
     end
   end
 
