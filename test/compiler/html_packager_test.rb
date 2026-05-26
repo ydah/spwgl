@@ -47,6 +47,18 @@ class HTMLPackagerTest < Minitest::Test
     end
   end
 
+  def test_embedded_runtime_reports_generated_shader_diagnostics
+    Dir.mktmpdir do |dir|
+      Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
+      runtime = File.read(File.join(dir, "spwgl-rt.js"))
+
+      assert_includes runtime, 'fetch("./shaders.wgsl"'
+      assert_includes runtime, "getCompilationInfo"
+      assert_includes runtime, "Shader compilation diagnostics"
+      assert_includes runtime, "showOverlay(runtimeOverlay"
+    end
+  end
+
   def test_embedded_runtime_creates_depth_buffer_for_cube_pipeline
     Dir.mktmpdir do |dir|
       Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")

@@ -95,6 +95,28 @@ module Spwgl
             overlay.textContent = message;
           };
 
+          const validateGeneratedShaders = async (device) => {
+            const response = await fetch("./shaders.wgsl", { cache: "no-store" });
+            if (response.status === 404) return;
+            if (!response.ok) throw new Error(`failed to load shaders.wgsl: ${response.status}`);
+
+            const code = await response.text();
+            if (code.trim().length === 0) return;
+
+            const module = device.createShaderModule({ code });
+            if (typeof module.getCompilationInfo !== "function") return;
+
+            const info = await module.getCompilationInfo();
+            const messages = info.messages.filter((message) => message.type === "error" || message.type === "warning");
+            if (messages.length === 0) return;
+
+            const text = messages.map((message) => {
+              const line = message.lineNum ? `${message.lineNum}:${message.linePos || 0}` : "?:?";
+              return `${message.type} ${line} ${message.message}`;
+            }).join("\\n");
+            showOverlay(runtimeOverlay, `Shader compilation diagnostics:\\n${text}`);
+          };
+
           class Runtime {
             constructor(canvas, device, context, format) {
               this.canvas = canvas;
@@ -722,6 +744,7 @@ module Spwgl
             if (!context) throw new Error("WebGPU canvas context is unavailable");
             const format = navigator.gpu.getPreferredCanvasFormat();
             context.configure({ device, format, alphaMode: "premultiplied" });
+            await validateGeneratedShaders(device);
 
             const runtime = new Runtime(canvas, device, context, format);
             if (typeof appModule.setupApp === "function") {
