@@ -124,7 +124,8 @@ class WasmBackendTest < Minitest::Test
       NoToolchainBackend.new(root: dir).build(input, dist)
       app_js = File.read(File.join(dist, "app.js"))
 
-      assert_includes app_js, '"meshes":[{"kind":"cube"}]'
+      assert_includes app_js, '"meshes":[{"kind":"cube","positions":'
+      assert_includes app_js, '"indices":[0,1,2,0,2,3'
       assert_includes app_js, '"materials":[{"vertex":"PhongVS","fragment":"PhongFS","uniforms":{"time":1.0}}]'
     end
   end

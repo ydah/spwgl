@@ -176,6 +176,7 @@ module Spwgl
               this.pipeline = this.createRectPipeline();
               this.cubePipeline = this.createCubePipeline();
               this.cubeBuffer = this.createCubeBuffer();
+              this.cubeVertexCount = 36;
               this.cubeUniformBuffer = this.device.createBuffer({
                 size: 16,
                 usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
@@ -212,6 +213,7 @@ module Spwgl
               this.height = config.height || 600;
               this.materials = Array.isArray(config.materials) ? config.materials : [];
               this.meshes = Array.isArray(config.meshes) ? config.meshes : [];
+              this.prepareMeshResources();
               this.reportMaterialShaderDiagnostics();
               this.prepareMaterialResources();
               this.prepareMaterialPipelines();
@@ -241,6 +243,15 @@ module Spwgl
                 if (material.fragment && !shaders.fragment) missing.push(`fragment ${material.fragment}`);
               }
               if (missing.length > 0) showOverlay(runtimeOverlay, `Material shader not found:\\n${missing.join("\\n")}`);
+            }
+
+            prepareMeshResources() {
+              const mesh = this.meshes.find((candidate) => Array.isArray(candidate.positions) && Array.isArray(candidate.indices));
+              const resource = mesh ? this.createMeshBuffer(mesh) : null;
+              if (!resource) return;
+
+              this.cubeBuffer = resource.buffer;
+              this.cubeVertexCount = resource.vertexCount;
             }
 
             materialUniformBindings(shader) {
@@ -848,7 +859,7 @@ module Spwgl
                   pass.setBindGroup(0, this.cubeBindGroup);
                 }
                 pass.setVertexBuffer(0, this.cubeBuffer);
-                pass.draw(36);
+                pass.draw(this.cubeVertexCount);
               }
 
               pass.end();
@@ -1022,6 +1033,30 @@ module Spwgl
               });
               this.device.queue.writeBuffer(buffer, 0, vertices);
               return buffer;
+            }
+
+            createMeshBuffer(mesh) {
+              const data = [];
+              const positions = mesh.positions || [];
+              const normals = mesh.normals || [];
+              const indices = mesh.indices || [];
+              const color = [1, 1, 1, 1];
+              for (const index of indices) {
+                const position = positions[index];
+                if (!Array.isArray(position) || position.length !== 3) return null;
+
+                const normal = Array.isArray(normals[index]) && normals[index].length === 3 ? normals[index] : [0, 0, 1];
+                data.push(...position, ...normal, ...color);
+              }
+              if (data.length === 0) return null;
+
+              const vertices = new Float32Array(data);
+              const buffer = this.device.createBuffer({
+                size: vertices.byteLength,
+                usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+              });
+              this.device.queue.writeBuffer(buffer, 0, vertices);
+              return { buffer, vertexCount: indices.length };
             }
 
             ensureRectBuffer(byteLength) {

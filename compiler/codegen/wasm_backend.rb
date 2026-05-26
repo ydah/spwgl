@@ -213,7 +213,7 @@ module Spwgl
           EM_JS(void, spwgl_configure, (int width, int height), {
             const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
-            runtime.configure({ title: #{JSON.generate(metadata.title)}, width, height, materials: #{JSON.generate(material_configs(metadata))} });
+            runtime.configure({ title: #{JSON.generate(metadata.title)}, width, height, meshes: #{JSON.generate(mesh_configs(metadata))}, materials: #{JSON.generate(material_configs(metadata))} });
           });
 
           EM_JS(void, spwgl_begin_frame, (void), {
@@ -306,8 +306,12 @@ module Spwgl
       def mesh_configs(metadata)
         metadata.meshes.map do |mesh|
           {
-            kind: mesh.kind
-          }
+            kind: mesh.kind,
+            positions: mesh.positions,
+            indices: mesh.indices,
+            normals: mesh.normals.empty? ? nil : mesh.normals,
+            uvs: mesh.uvs.empty? ? nil : mesh.uvs
+          }.compact
         end
       end
 

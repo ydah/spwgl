@@ -9,7 +9,7 @@ module Spwgl
     GraphicsCircle = Struct.new(:x, :y, :radius, :color, keyword_init: true)
     GraphicsLine = Struct.new(:x1, :y1, :x2, :y2, :width, :color, keyword_init: true)
     GraphicsMaterial = Struct.new(:vertex, :fragment, :fragment_raw, :uniforms, :line, :column, :source_path, keyword_init: true)
-    GraphicsMesh = Struct.new(:kind, :line, :column, :source_path, keyword_init: true)
+    GraphicsMesh = Struct.new(:kind, :positions, :indices, :normals, :uvs, :line, :column, :source_path, keyword_init: true)
     GraphicsDiagnostic = Struct.new(:message, :line, :column, :source_path, keyword_init: true)
     GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :meshes, :kind, :diagnostics, keyword_init: true)
 
@@ -237,9 +237,9 @@ module Spwgl
       end
 
       def setup_kind(meshes, materials)
-        has_cube = meshes.any? { |mesh| mesh.kind == "cube" }
-        return "phong" if has_cube && !materials.empty?
-        return "cube" if has_cube
+        has_mesh = !meshes.empty?
+        return "phong" if has_mesh && !materials.empty?
+        return "cube" if has_mesh
 
         nil
       end
@@ -249,26 +249,100 @@ module Spwgl
         return [] unless setup&.body
 
         meshes = []
+        locals = mesh_locals(setup.body)
         walk(setup.body) do |node|
           next unless mesh_constructor?(node)
 
-          meshes << mesh_from_call(node)
+          mesh = mesh_from_call(node, locals)
+          meshes << mesh if mesh
         end
         meshes
       end
 
       def mesh_constructor?(node)
-        node.is_a?(Prism::CallNode) && node.name == :cube && const_path(node.receiver) == "Mesh"
+        node.is_a?(Prism::CallNode) && %i[cube from_vertices].include?(node.name) && const_path(node.receiver) == "Mesh"
       end
 
-      def mesh_from_call(node)
+      def mesh_from_call(node, locals)
         location = node.location
+        data = node.name == :cube ? cube_mesh_data : mesh_data_from_vertices(node, locals)
+        return nil unless data
+
         GraphicsMesh.new(
-          kind: "cube",
+          kind: data.fetch(:kind),
+          positions: data.fetch(:positions),
+          indices: data.fetch(:indices),
+          normals: data.fetch(:normals),
+          uvs: data.fetch(:uvs),
           line: location.start_line,
           column: location.start_column,
           source_path: @node_source_paths[node.object_id]
         )
+      end
+
+      def mesh_data_from_vertices(node, locals)
+        args = argument_nodes(node)
+        positions = vec_array_value(keyword_value_from_args(args, :positions), 3, locals)
+        indices = int_array_value(keyword_value_from_args(args, :indices), locals)
+        normals = vec_array_value(keyword_value_from_args(args, :normals), 3, locals) || []
+        uvs = vec_array_value(keyword_value_from_args(args, :uvs), 2, locals) || []
+        unless valid_mesh_data?(positions, indices, normals, uvs)
+          add_diagnostic(node, "unsupported Mesh.from_vertices arguments")
+          return nil
+        end
+
+        {
+          kind: "custom",
+          positions: positions,
+          indices: indices,
+          normals: normals,
+          uvs: uvs
+        }
+      end
+
+      def valid_mesh_data?(positions, indices, normals, uvs)
+        return false unless positions&.any? && indices&.any?
+        return false unless (indices.length % 3).zero?
+        return false if indices.any? { |index| index.negative? || index >= positions.length }
+        return false unless normals.empty? || normals.length == positions.length
+        return false unless uvs.empty? || uvs.length == positions.length
+
+        true
+      end
+
+      def cube_mesh_data
+        faces = [
+          [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], [0, 0, 1]],
+          [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1], [0, 0, -1]],
+          [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1], [0, 1, 0]],
+          [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1], [0, -1, 0]],
+          [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1], [1, 0, 0]],
+          [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1], [-1, 0, 0]]
+        ]
+        uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+        positions = []
+        normals = []
+        uvs = []
+        indices = []
+
+        faces.each_with_index do |face, face_index|
+          normal = face[4]
+          base = face_index * 4
+          face[0...4].each_with_index do |position, index|
+            positions << position
+            normals << normal
+            uvs << uv[index]
+          end
+          indices.concat([base, base + 1, base + 2, base, base + 2, base + 3])
+        end
+
+        {
+          kind: "cube",
+          positions: positions,
+          indices: indices,
+          normals: normals,
+          uvs: uvs
+        }
       end
 
       def material_bindings(app_class)
@@ -438,6 +512,43 @@ module Spwgl
         locals
       end
 
+      def mesh_locals(body)
+        locals = {}
+        statement_nodes(body).each do |node|
+          next unless node.is_a?(Prism::LocalVariableWriteNode)
+
+          value = mesh_static_value(node.value, locals)
+          locals[node.name.to_sym] = value unless value.nil?
+        end
+        locals
+      end
+
+      def mesh_static_value(node, locals)
+        int_array_value(node, locals) || vec_array_value(node, 3, locals) || vec_array_value(node, 2, locals)
+      end
+
+      def int_array_value(node, locals)
+        if node.is_a?(Prism::LocalVariableReadNode)
+          value = locals[node.name.to_sym]
+          return value if value.is_a?(Array) && value.all? { |item| item.is_a?(Integer) }
+        end
+        return nil unless node.is_a?(Prism::ArrayNode)
+
+        values = node.elements.map { |element| element.value if element.is_a?(Prism::IntegerNode) }
+        values.all? ? values : nil
+      end
+
+      def vec_array_value(node, size, locals)
+        if node.is_a?(Prism::LocalVariableReadNode)
+          value = locals[node.name.to_sym]
+          return value if value.is_a?(Array) && value.all? { |item| item.is_a?(Array) && item.length == size }
+        end
+        return nil unless node.is_a?(Prism::ArrayNode)
+
+        values = node.elements.map { |element| size == 2 ? vec2_value(element, locals) : vec3_value(element, locals) }
+        values.all? ? values : nil
+      end
+
       def static_value(node, locals)
         numeric_value(node, locals) || vec2_value(node, locals) || color_value(node, locals)
       end
@@ -486,6 +597,22 @@ module Spwgl
 
         args = argument_nodes(node)
         return nil unless args.length == 2
+
+        values = args.map { |arg| numeric_value(arg, locals) }
+        values.all? ? values : nil
+      end
+
+      def vec3_value(node, locals)
+        if node.is_a?(Prism::LocalVariableReadNode)
+          value = locals[node.name.to_sym]
+          return value if value.is_a?(Array) && value.length == 3
+        end
+
+        return nil unless node.is_a?(Prism::CallNode)
+        return nil unless node.name == :new && const_path(node.receiver) == "Vec3"
+
+        args = argument_nodes(node)
+        return nil unless args.length == 3
 
         values = args.map { |arg| numeric_value(arg, locals) }
         values.all? ? values : nil

@@ -52,6 +52,10 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_equal "phong", plan.kind
     assert_equal 1, plan.meshes.length
     assert_equal "cube", plan.meshes.first.kind
+    assert_equal 24, plan.meshes.first.positions.length
+    assert_equal 36, plan.meshes.first.indices.length
+    assert_equal 24, plan.meshes.first.normals.length
+    assert_equal 24, plan.meshes.first.uvs.length
     assert_match %r{/app\.rb\z}, plan.meshes.first.source_path
     assert_equal 1, plan.materials.length
     assert_equal "PhongVS", plan.materials.first.vertex
@@ -60,6 +64,45 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_equal 1.0, plan.materials.first.uniforms.fetch(:time)
     assert_equal [0.2, 0.4, 0.6, 1.0], plan.materials.first.uniforms.fetch(:tint)
     assert_match %r{/app\.rb\z}, plan.materials.first.source_path
+  end
+
+  def test_records_static_mesh_from_vertices
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def setup
+          positions = [Vec3.new(0, 0, 0), Vec3.new(1, 0, 0), Vec3.new(0, 1, 0)]
+          normals = [Vec3.new(0, 0, 1), Vec3.new(0, 0, 1), Vec3.new(0, 0, 1)]
+          uvs = [Vec2.new(0, 0), Vec2.new(1, 0), Vec2.new(0, 1)]
+          @mesh = Mesh.from_vertices(positions: positions, indices: [0, 1, 2], normals: normals, uvs: uvs)
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    mesh = plan.meshes.first
+    assert_equal "custom", mesh.kind
+    assert_equal [[0, 0, 0], [1, 0, 0], [0, 1, 0]], mesh.positions
+    assert_equal [0, 1, 2], mesh.indices
+    assert_equal [[0, 0, 1], [0, 0, 1], [0, 0, 1]], mesh.normals
+    assert_equal [[0, 0], [1, 0], [0, 1]], mesh.uvs
+    assert_equal "cube", plan.kind
+    assert_empty plan.diagnostics
+  end
+
+  def test_reports_unsupported_mesh_from_vertices_arguments
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def setup
+          @mesh = Mesh.from_vertices(positions: points, indices: [0, 1, 2])
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_empty plan.meshes
+    assert_includes plan.diagnostics.map(&:message), "unsupported Mesh.from_vertices arguments"
   end
 
   def test_records_raw_fragment_materials
