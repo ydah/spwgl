@@ -59,6 +59,20 @@ class MathTest < Minitest::Test
     assert_equal [1.0, 0.0, 0.5, 1.0], Color.rgba(2.0, -1.0, 0.5, 4.0).clamp.to_a
   end
 
+  def test_color_srgb_linear_conversion
+    linear = Color.rgba(0.5, 0.25, 0.0, 0.75).to_linear
+    assert_in_delta 0.214041, linear.r, 0.000001
+    assert_in_delta 0.050876, linear.g, 0.000001
+    assert_in_delta 0.0, linear.b, 0.000001
+    assert_in_delta 0.75, linear.a, 0.000001
+
+    round_trip = linear.to_srgb
+    assert_in_delta 0.5, round_trip.r, 0.000001
+    assert_in_delta 0.25, round_trip.g, 0.000001
+    assert_in_delta 0.0, round_trip.b, 0.000001
+    assert_in_delta 0.75, round_trip.a, 0.000001
+  end
+
   def test_vec_multiplication_type_errors_are_clear
     assert_equal "Vec3 multiplication expects Numeric or Vec3", assert_raises(TypeError) { Vec3.new(1, 2, 3) * "x" }.message
   end

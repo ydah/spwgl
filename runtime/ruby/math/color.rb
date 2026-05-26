@@ -47,6 +47,24 @@ module Spwgl
       )
     end
 
+    def to_linear
+      self.class.new(
+        srgb_to_linear(@r),
+        srgb_to_linear(@g),
+        srgb_to_linear(@b),
+        @a
+      )
+    end
+
+    def to_srgb
+      self.class.new(
+        linear_to_srgb(@r),
+        linear_to_srgb(@g),
+        linear_to_srgb(@b),
+        @a
+      )
+    end
+
     def self.white
       rgb(1.0, 1.0, 1.0)
     end
@@ -81,6 +99,16 @@ module Spwgl
 
     def to_a
       [@r, @g, @b, @a]
+    end
+
+    private
+
+    def srgb_to_linear(value)
+      value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055)**2.4
+    end
+
+    def linear_to_srgb(value)
+      value <= 0.0031308 ? value * 12.92 : 1.055 * (value**(1.0 / 2.4)) - 0.055
     end
   end
 end
