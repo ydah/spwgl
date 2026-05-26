@@ -14,7 +14,7 @@ module Spwgl
     GraphicsExpression = Struct.new(:js, :c, keyword_init: true)
     GraphicsUpdate = Struct.new(:name, :expression, keyword_init: true)
     GraphicsDiagnostic = Struct.new(:message, :line, :column, :source_path, keyword_init: true)
-    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :meshes, :states, :updates, :kind, :diagnostics, keyword_init: true)
+    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :meshes, :states, :updates, :kind, :msaa, :diagnostics, keyword_init: true)
 
     class GraphicsAppCompiler
       class NotGraphicsApp < StandardError; end
@@ -69,6 +69,7 @@ module Spwgl
           states: states,
           updates: updates,
           kind: run_kind(run_call) || app_kind(app_class, input_path, materials, meshes),
+          msaa: run_msaa(run_call),
           diagnostics: @diagnostics
         )
       end
@@ -128,6 +129,21 @@ module Spwgl
         add_diagnostic(value, "Spwgl.run #{key} must be a literal integer") if value
 
         nil
+      end
+
+      def run_msaa(run_call)
+        value = keyword_value(run_call, :msaa)
+        case value
+        when Prism::TrueNode
+          true
+        when Prism::FalseNode
+          false
+        when Prism::IntegerNode
+          value.value
+        else
+          add_diagnostic(value, "Spwgl.run msaa must be a literal boolean or integer") if value
+          nil
+        end
       end
 
       def draw_clear(app_class)

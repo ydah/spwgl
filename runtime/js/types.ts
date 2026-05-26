@@ -26,6 +26,7 @@ export interface SpwglAppConfig {
   readonly width?: number;
   readonly height?: number;
   readonly kind?: SpwglAppKind;
+  readonly msaa?: boolean | number;
   readonly meshes?: readonly SpwglMeshConfig[];
   readonly materials?: readonly SpwglMaterialConfig[];
 }

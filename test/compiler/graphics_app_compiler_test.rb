@@ -326,12 +326,15 @@ class GraphicsAppCompilerTest < Minitest::Test
       class Demo < Spwgl::App
       end
 
-      Spwgl.run(Demo, width: WIDTH, height: 240, title: "Demo", kind: KIND)
+      MSAA = true
+
+      Spwgl.run(Demo, width: WIDTH, height: 240, title: "Demo", kind: KIND, msaa: MSAA)
     RUBY
 
     assert_equal 800, plan.width
     assert_includes plan.diagnostics.map(&:message), "Spwgl.run width must be a literal integer"
     assert_includes plan.diagnostics.map(&:message), "Spwgl.run kind must be a literal string"
+    assert_includes plan.diagnostics.map(&:message), "Spwgl.run msaa must be a literal boolean or integer"
   end
 
   def test_explicit_run_kind_sets_runtime_kind
@@ -343,6 +346,17 @@ class GraphicsAppCompilerTest < Minitest::Test
     RUBY
 
     assert_equal "sprites", plan.kind
+  end
+
+  def test_extracts_optional_msaa_config
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+      end
+
+      Spwgl.run(Demo, msaa: true)
+    RUBY
+
+    assert_equal true, plan.msaa
   end
 
   def test_class_name_and_path_do_not_select_runtime_kind

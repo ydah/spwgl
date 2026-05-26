@@ -210,7 +210,7 @@ module Spwgl
           EM_JS(void, spwgl_configure, (int width, int height), {
             const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
-            runtime.configure({ title: #{JSON.generate(metadata.title)}, width, height, meshes: #{JSON.generate(mesh_configs(metadata))}, materials: #{JSON.generate(material_configs(metadata))} });
+            runtime.configure({ title: #{JSON.generate(metadata.title)}, width, height, msaa: #{JSON.generate(metadata.msaa)}, meshes: #{JSON.generate(mesh_configs(metadata))}, materials: #{JSON.generate(material_configs(metadata))} });
           });
 
           EM_JS(void, spwgl_begin_frame, (void), {
@@ -288,6 +288,7 @@ module Spwgl
           width: metadata.width,
           height: metadata.height,
           kind: metadata.kind,
+          msaa: metadata.msaa,
           meshes: mesh_configs(metadata),
           materials: material_configs(metadata)
         }

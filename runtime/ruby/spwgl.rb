@@ -20,9 +20,9 @@ module Spwgl
   class << self
     attr_reader :app_class, :config
 
-    def run(app_class, width: 800, height: 600, title: "spwgl", kind: nil)
+    def run(app_class, width: 800, height: 600, title: "spwgl", kind: nil, msaa: nil)
       @app_class = app_class
-      @config = { width: width, height: height, title: title, kind: kind }
+      @config = { width: width, height: height, title: title, kind: kind, msaa: msaa }
     end
   end
 end

@@ -308,6 +308,9 @@ class Runtime implements SpwglRuntime {
   private readonly materialBindGroups: Map<number, GPUBindGroup>;
   private depthTexture: GPUTexture | null;
   private depthView: GPUTextureView | null;
+  private msaaTexture: GPUTexture | null;
+  private msaaView: GPUTextureView | null;
+  private sampleCount: 1 | 4;
   private clearColor: RgbaTuple;
   private rects: RectCommand[];
   private lines: LineCommand[];
@@ -333,15 +336,15 @@ class Runtime implements SpwglRuntime {
   private audioContext: AudioContext | null;
   private readonly audioBuffers: Map<number, AudioBuffer>;
   private nextAudioId: number;
-  private readonly rectPipeline: GPURenderPipeline;
+  private rectPipeline: GPURenderPipeline;
   private readonly rectUnitBuffer: GPUBuffer;
-  private readonly pipeline: GPURenderPipeline;
-  private readonly imagePipeline: GPURenderPipeline;
-  private readonly cubePipeline: GPURenderPipeline;
+  private pipeline: GPURenderPipeline;
+  private imagePipeline: GPURenderPipeline;
+  private cubePipeline: GPURenderPipeline;
   private cubeBuffer: GPUBuffer;
   private cubeVertexCount: number;
   private readonly cubeUniformBuffer: GPUBuffer;
-  private readonly cubeBindGroup: GPUBindGroup;
+  private cubeBindGroup: GPUBindGroup;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -365,6 +368,9 @@ class Runtime implements SpwglRuntime {
     this.materialBindGroups = new Map();
     this.depthTexture = null;
     this.depthView = null;
+    this.msaaTexture = null;
+    this.msaaView = null;
+    this.sampleCount = 1;
     this.clearColor = [0, 0, 0, 1];
     this.rects = [];
     this.lines = [];
@@ -401,10 +407,7 @@ class Runtime implements SpwglRuntime {
       size: 16,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
-    this.cubeBindGroup = this.device.createBindGroup({
-      layout: this.cubePipeline.getBindGroupLayout(0),
-      entries: [{ binding: 0, resource: { buffer: this.cubeUniformBuffer } }]
-    });
+    this.cubeBindGroup = this.createCubeBindGroup();
     this.device.lost.then((info) => {
       showOverlay(runtimeOverlay, `WebGPU device lost: ${info.message || info.reason}`);
     });
@@ -431,6 +434,11 @@ class Runtime implements SpwglRuntime {
     document.title = config.title || "spwgl";
     this.width = config.width || 800;
     this.height = config.height || 600;
+    const nextSampleCount = this.sampleCountFromConfig(config.msaa);
+    if (this.sampleCount !== nextSampleCount) {
+      this.sampleCount = nextSampleCount;
+      this.recreateCorePipelines();
+    }
     this.materials = Array.isArray(config.materials)
       ? config.materials.map((material) => ({ ...material, uniforms: { ...(material.uniforms || {}) } }))
       : [];
@@ -442,6 +450,27 @@ class Runtime implements SpwglRuntime {
     this.canvas.style.width = `${this.width}px`;
     this.canvas.style.height = `${this.height}px`;
     this.resizeCanvas();
+  }
+
+  sampleCountFromConfig(value: boolean | number | undefined): 1 | 4 {
+    if (value === true) return 4;
+    if (typeof value === "number" && value > 1) return 4;
+
+    return 1;
+  }
+
+  recreateCorePipelines(): void {
+    this.rectPipeline = this.createRectPipeline();
+    this.pipeline = this.createShapePipeline();
+    this.imagePipeline = this.createImagePipeline();
+    this.cubePipeline = this.createCubePipeline();
+    this.cubeBindGroup = this.createCubeBindGroup();
+    this.depthTexture?.destroy();
+    this.msaaTexture?.destroy();
+    this.depthTexture = null;
+    this.depthView = null;
+    this.msaaTexture = null;
+    this.msaaView = null;
   }
 
   shaderManifestEntry(className: string | undefined): ShaderManifestEntry | null {
@@ -549,6 +578,7 @@ class Runtime implements SpwglRuntime {
           targets: [{ format: this.format }]
         },
         primitive: { topology: "triangle-list", cullMode: "back" },
+        multisample: { count: this.sampleCount },
         depthStencil: {
           format: "depth24plus",
           depthWriteEnabled: true,
@@ -772,18 +802,35 @@ class Runtime implements SpwglRuntime {
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     const pixelWidth = Math.max(1, Math.round(this.width * dpr));
     const pixelHeight = Math.max(1, Math.round(this.height * dpr));
-    if (this.canvas.width === pixelWidth && this.canvas.height === pixelHeight) return;
+    if (this.canvas.width === pixelWidth && this.canvas.height === pixelHeight && this.depthView) return;
 
     this.canvas.width = pixelWidth;
     this.canvas.height = pixelHeight;
     this.context.configure({ device: this.device, format: this.format, alphaMode: "premultiplied" });
+    this.createMsaaTexture(pixelWidth, pixelHeight);
     this.createDepthTexture(pixelWidth, pixelHeight);
+  }
+
+  createMsaaTexture(width: number, height: number): void {
+    this.msaaTexture?.destroy();
+    this.msaaTexture = null;
+    this.msaaView = null;
+    if (this.sampleCount === 1) return;
+
+    this.msaaTexture = this.device.createTexture({
+      size: [width, height],
+      sampleCount: this.sampleCount,
+      format: this.format,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT
+    });
+    this.msaaView = this.msaaTexture.createView();
   }
 
   createDepthTexture(width: number, height: number): void {
     this.depthTexture?.destroy();
     this.depthTexture = this.device.createTexture({
       size: [width, height],
+      sampleCount: this.sampleCount,
       format: "depth24plus",
       usage: GPUTextureUsage.RENDER_ATTACHMENT
     });
@@ -1075,18 +1122,24 @@ class Runtime implements SpwglRuntime {
     window.__spwglFrameCount = (window.__spwglFrameCount || 0) + 1;
     window.__spwglLastDrawCount = this.rects.length + this.lines.length + this.circles.length + this.imageRects.length + (this.cube ? 1 : 0);
     const encoder = this.device.createCommandEncoder();
+    if (this.sampleCount > 1 && !this.msaaView) this.createMsaaTexture(this.canvas.width, this.canvas.height);
+    const currentTextureView = this.context.getCurrentTexture().createView();
+    const colorAttachment: GPURenderPassColorAttachment = {
+      view: this.sampleCount > 1 ? this.msaaView || currentTextureView : currentTextureView,
+      clearValue: {
+        r: this.clearColor[0],
+        g: this.clearColor[1],
+        b: this.clearColor[2],
+        a: this.clearColor[3]
+      },
+      loadOp: "clear",
+      storeOp: "store"
+    };
+    if (this.sampleCount > 1 && this.msaaView) {
+      colorAttachment.resolveTarget = currentTextureView;
+    }
     const passDescriptor: GPURenderPassDescriptor = {
-      colorAttachments: [{
-        view: this.context.getCurrentTexture().createView(),
-        clearValue: {
-          r: this.clearColor[0],
-          g: this.clearColor[1],
-          b: this.clearColor[2],
-          a: this.clearColor[3]
-        },
-        loadOp: "clear",
-        storeOp: "store"
-      }]
+      colorAttachments: [colorAttachment]
     };
     if (this.depthView) {
       passDescriptor.depthStencilAttachment = {
@@ -1214,6 +1267,7 @@ class Runtime implements SpwglRuntime {
         targets: [{ format: this.format }]
       },
       primitive: { topology: "triangle-list" },
+      multisample: { count: this.sampleCount },
       depthStencil: {
         format: "depth24plus",
         depthWriteEnabled: false,
@@ -1264,6 +1318,7 @@ class Runtime implements SpwglRuntime {
         targets: [{ format: this.format }]
       },
       primitive: { topology: "triangle-list" },
+      multisample: { count: this.sampleCount },
       depthStencil: {
         format: "depth24plus",
         depthWriteEnabled: false,
@@ -1323,6 +1378,7 @@ class Runtime implements SpwglRuntime {
         }]
       },
       primitive: { topology: "triangle-list" },
+      multisample: { count: this.sampleCount },
       depthStencil: {
         format: "depth24plus",
         depthWriteEnabled: false,
@@ -1416,11 +1472,19 @@ class Runtime implements SpwglRuntime {
         targets: [{ format: this.format }]
       },
       primitive: { topology: "triangle-list", cullMode: "back" },
+      multisample: { count: this.sampleCount },
       depthStencil: {
         format: "depth24plus",
         depthWriteEnabled: true,
         depthCompare: "less"
       }
+    });
+  }
+
+  createCubeBindGroup(): GPUBindGroup {
+    return this.device.createBindGroup({
+      layout: this.cubePipeline.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: this.cubeUniformBuffer } }]
     });
   }
 

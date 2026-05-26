@@ -64,7 +64,7 @@ module Spwgl
       artifact = Codegen::WasmBackend.new(root: @root).build(input, dist_dir, graphics_metadata: graphics_metadata)
       annotate_artifact(artifact, shader_path, shader_manifest_path)
       Bundler::HTMLPackager.new(root: @root).package(dist_dir: dist_dir, title: graphics_metadata&.title || title_from(programs))
-      write_build_metadata(dist_dir, input, programs, artifact, shader_manifest_path)
+      write_build_metadata(dist_dir, input, programs, artifact, shader_manifest_path, graphics_metadata)
 
       @stdout.puts "built #{input} -> #{dist_dir}/ (#{artifact.mode})"
       artifact.diagnostics.each { |message| @stdout.puts "note: #{message}" }
@@ -192,7 +192,7 @@ module Spwgl
       path
     end
 
-    def write_build_metadata(dist_dir, input, programs, artifact, shader_manifest_path)
+    def write_build_metadata(dist_dir, input, programs, artifact, shader_manifest_path, graphics_metadata)
       metadata = {
         source: File.expand_path(input),
         dependencies: programs.map(&:path),
@@ -202,6 +202,7 @@ module Spwgl
         app_wasm: artifact.app_wasm,
         wasm_exports: artifact.wasm_exports || [],
         mode: artifact.mode,
+        msaa: graphics_metadata&.msaa,
         warnings: artifact.warnings || artifact.diagnostics,
         warning_count: (artifact.warnings || artifact.diagnostics).length,
         error_count: 0,

@@ -14,5 +14,4 @@ class PhongDemo < Spwgl::App
   end
 end
 
-Spwgl.run(PhongDemo, width: 960, height: 540, title: "Phong Shading")
-
+Spwgl.run(PhongDemo, width: 960, height: 540, title: "Phong Shading", msaa: true)

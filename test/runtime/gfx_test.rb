@@ -61,9 +61,9 @@ class GfxTest < Minitest::Test
   end
 
   def test_run_records_optional_kind_config
-    Spwgl.run(Class.new(Spwgl::App), width: 320, height: 240, title: "Demo", kind: "sprites")
+    Spwgl.run(Class.new(Spwgl::App), width: 320, height: 240, title: "Demo", kind: "sprites", msaa: 4)
 
-    assert_equal({ width: 320, height: 240, title: "Demo", kind: "sprites" }, Spwgl.config)
+    assert_equal({ width: 320, height: 240, title: "Demo", kind: "sprites", msaa: 4 }, Spwgl.config)
   end
 
   def test_material_fragment_raw_is_explicit
