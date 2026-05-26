@@ -30,6 +30,20 @@ class GfxTest < Minitest::Test
     end
   end
 
+  def test_mesh_from_vertices_validates_input_shapes
+    positions = [Vec3.new(0, 0, 0), Vec3.new(1, 0, 0), Vec3.new(0, 1, 0)]
+
+    assert_equal "positions must be an Array", assert_raises(ArgumentError) {
+      Mesh.from_vertices(positions: nil, indices: [0, 1, 2])
+    }.message
+    assert_equal "indices must be an Array", assert_raises(ArgumentError) {
+      Mesh.from_vertices(positions: positions, indices: nil)
+    }.message
+    assert_equal "indices must contain integers", assert_raises(ArgumentError) {
+      Mesh.from_vertices(positions: positions, indices: [0, 1, 2.0])
+    }.message
+  end
+
   def test_app_frame_resets_canvas_commands_each_frame
     app_class = Class.new(Spwgl::App) do
       def draw

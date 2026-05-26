@@ -47,7 +47,12 @@ module Spwgl
     end
 
     def self.validate_vertices!(positions, indices, normals, uvs)
+      raise ArgumentError, "positions must be an Array" unless positions.is_a?(Array)
+      raise ArgumentError, "indices must be an Array" unless indices.is_a?(Array)
+      raise ArgumentError, "normals must be an Array" unless normals.is_a?(Array)
+      raise ArgumentError, "uvs must be an Array" unless uvs.is_a?(Array)
       raise ArgumentError, "positions must not be empty" if positions.empty?
+      raise ArgumentError, "indices must contain integers" unless indices.all? { |index| index.is_a?(Integer) }
       raise ArgumentError, "indices length must be a multiple of 3" unless (indices.length % 3).zero?
       raise ArgumentError, "indices reference missing positions" if indices.any? { |index| index.negative? || index >= positions.length }
       raise ArgumentError, "normals length must match positions" unless normals.empty? || normals.length == positions.length
