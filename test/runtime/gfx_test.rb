@@ -50,4 +50,22 @@ class GfxTest < Minitest::Test
 
     assert_equal({ width: 320, height: 240, title: "Demo", kind: "sprites" }, Spwgl.config)
   end
+
+  def test_material_fragment_raw_is_explicit
+    material = Material.new(vertex: Object, fragment_raw: "fn fs_main() {}")
+    material[:time] = 1.0
+
+    assert material.raw_fragment?
+    assert_equal "fn fs_main() {}", material.fragment_raw
+    assert_nil material.fragment
+    assert_equal 1.0, material[:time]
+  end
+
+  def test_material_rejects_fragment_and_raw_fragment_together
+    error = assert_raises(ArgumentError) do
+      Material.new(vertex: Object, fragment: Object, fragment_raw: "fn fs_main() {}")
+    end
+
+    assert_equal "Material accepts either fragment or fragment_raw, not both", error.message
+  end
 end

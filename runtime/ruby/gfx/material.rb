@@ -2,13 +2,19 @@
 
 module Spwgl
   class Material
-    attr_reader :vertex, :fragment, :uniforms
+    attr_reader :vertex, :fragment, :fragment_raw, :uniforms
 
     def initialize(vertex:, fragment: nil, fragment_raw: nil)
+      raise ArgumentError, "Material accepts either fragment or fragment_raw, not both" if fragment && fragment_raw
+
       @vertex = vertex
       @fragment = fragment
       @fragment_raw = fragment_raw
       @uniforms = {}
+    end
+
+    def raw_fragment?
+      !@fragment_raw.nil?
     end
 
     def []=(name, value)
@@ -22,4 +28,3 @@ module Spwgl
 end
 
 Material = Spwgl::Material unless Object.const_defined?(:Material)
-
