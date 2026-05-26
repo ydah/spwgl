@@ -16,6 +16,8 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "MAX_DT"
       assert_includes runtime, "ensureRectInstanceBuffer(instances.byteLength)"
       assert_includes runtime, "this.rectInstanceBufferCapacity"
+      assert_includes runtime, "__spwglBufferAllocationCount"
+      assert_includes runtime, "recordBufferAllocation()"
       assert_includes runtime, 'stepMode: "instance"'
       assert_includes runtime, "pass.draw(6, this.rects.length)"
       assert_includes runtime, "createRectUnitBuffer()"

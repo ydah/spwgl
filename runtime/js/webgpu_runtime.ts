@@ -184,6 +184,7 @@ declare global {
   interface Window {
     __spwglFrameCount?: number;
     __spwglLastDrawCount?: number;
+    __spwglBufferAllocationCount?: number;
   }
 
   var __spwglBridge: { runtime: SpwglRuntime } | undefined;
@@ -322,6 +323,7 @@ class Runtime implements SpwglRuntime {
   private rectBufferCapacity: number;
   private imageBuffer: GPUBuffer | null;
   private imageBufferCapacity: number;
+  private bufferAllocationCount: number;
   private cube: CubeFrame | null;
   private angle: number;
   private readonly keys: Set<string>;
@@ -382,6 +384,7 @@ class Runtime implements SpwglRuntime {
     this.rectBufferCapacity = 0;
     this.imageBuffer = null;
     this.imageBufferCapacity = 0;
+    this.bufferAllocationCount = 0;
     this.cube = null;
     this.angle = 0;
     this.keys = new Set();
@@ -1568,6 +1571,7 @@ class Runtime implements SpwglRuntime {
       size: this.rectInstanceBufferCapacity,
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
     });
+    this.recordBufferAllocation();
     return this.rectInstanceBuffer;
   }
 
@@ -1579,6 +1583,7 @@ class Runtime implements SpwglRuntime {
       size: this.rectBufferCapacity,
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
     });
+    this.recordBufferAllocation();
     return this.rectBuffer;
   }
 
@@ -1590,7 +1595,13 @@ class Runtime implements SpwglRuntime {
       size: this.imageBufferCapacity,
       usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
     });
+    this.recordBufferAllocation();
     return this.imageBuffer;
+  }
+
+  recordBufferAllocation(): void {
+    this.bufferAllocationCount += 1;
+    window.__spwglBufferAllocationCount = this.bufferAllocationCount;
   }
 
   shapeVertices(): Float32Array {

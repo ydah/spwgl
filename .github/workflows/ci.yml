@@ -35,3 +35,18 @@ jobs:
       - run: bundle install
       - run: npm ci
       - run: make e2e
+
+  benchmark:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: bundle install
+      - run: npm ci
+      - run: make benchmark
