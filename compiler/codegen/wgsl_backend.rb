@@ -8,6 +8,10 @@ module Spwgl
   module Codegen
     class WGSLBackend
       class UnsupportedExpressionError < StandardError; end
+      DECLARATIONS_BY_STAGE = {
+        vertex: %i[vs_in vs_out uniform],
+        fragment: %i[fs_in fs_out uniform]
+      }.freeze
 
       def self.generate(shaders, type_results: nil)
         new.generate(shaders, type_results: type_results)
@@ -37,12 +41,23 @@ module Spwgl
       end
 
       def validate_shader_shape!(shader)
-        raise UnsupportedExpressionError, "shader #{shader.class_name} must define main" unless shader.methods.any? { |method| method.name == :main }
+        main = shader.methods.find { |method| method.name == :main }
+        raise UnsupportedExpressionError, "shader #{shader.class_name} must define main" unless main
+        unless required_params(main).empty? && unsupported_params(main).empty?
+          raise UnsupportedExpressionError, "shader main must not take arguments"
+        end
 
+        seen = {}
         shader_declarations(shader).each do |decl|
           unless decl.name && decl.type
             raise UnsupportedExpressionError, "#{decl.method_name} declaration must have symbol name and type"
           end
+          unless DECLARATIONS_BY_STAGE.fetch(shader.stage).include?(decl.method_name)
+            raise UnsupportedExpressionError, "#{decl.method_name} is not valid in #{shader.stage} shader"
+          end
+          raise UnsupportedExpressionError, "duplicate declaration #{decl.name}" if seen[decl.name]
+
+          seen[decl.name] = true
           unless Analyzer::Builtins::TYPE_TABLE.key?(decl.type)
             raise UnsupportedExpressionError, "unknown shader type #{decl.type}"
           end
@@ -51,6 +66,24 @@ module Spwgl
 
       def shader_declarations(shader)
         shader.inputs + shader.outputs + shader.uniforms
+      end
+
+      def required_params(method)
+        method.parameters&.requireds || []
+      end
+
+      def unsupported_params(method)
+        params = method.parameters
+        return [] unless params
+
+        values = []
+        %i[optionals posts keywords].each do |name|
+          values.concat(params.public_send(name)) if params.respond_to?(name) && params.public_send(name)
+        end
+        values << params.rest if params.respond_to?(:rest) && params.rest
+        values << params.keyword_rest if params.respond_to?(:keyword_rest) && params.keyword_rest
+        values << params.block if params.respond_to?(:block) && params.block
+        values
       end
 
       def generate_helper_functions(shader)

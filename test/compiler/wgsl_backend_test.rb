@@ -469,6 +469,56 @@ class WGSLBackendTest < Minitest::Test
     assert_includes error.message, "unknown shader type MissingType"
   end
 
+  def test_rejects_main_arguments_before_generating_wgsl
+    error = assert_raises(Spwgl::Codegen::WGSLBackend::UnsupportedExpressionError) do
+      compile(<<~RUBY)
+        class BadFS < Spwgl::FragmentShader
+          fs_out :color, Color
+
+          def main(value)
+            color = Color.rgb(value, 0.0, 0.0)
+          end
+        end
+      RUBY
+    end
+
+    assert_includes error.message, "shader main must not take arguments"
+  end
+
+  def test_rejects_stage_mismatch_before_generating_wgsl
+    error = assert_raises(Spwgl::Codegen::WGSLBackend::UnsupportedExpressionError) do
+      compile(<<~RUBY)
+        class BadFS < Spwgl::FragmentShader
+          vs_in :position, Vec3
+          fs_out :color, Color
+
+          def main
+            color = Color.rgb(1.0, 0.0, 0.0)
+          end
+        end
+      RUBY
+    end
+
+    assert_includes error.message, "vs_in is not valid in fragment shader"
+  end
+
+  def test_rejects_duplicate_declarations_before_generating_wgsl
+    error = assert_raises(Spwgl::Codegen::WGSLBackend::UnsupportedExpressionError) do
+      compile(<<~RUBY)
+        class BadFS < Spwgl::FragmentShader
+          fs_out :color, Color
+          uniform :color, Float
+
+          def main
+            color = Color.rgb(1.0, 0.0, 0.0)
+          end
+        end
+      RUBY
+    end
+
+    assert_includes error.message, "duplicate declaration color"
+  end
+
   private
 
   def compile(source)
