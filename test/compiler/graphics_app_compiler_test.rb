@@ -113,6 +113,8 @@ class GraphicsAppCompilerTest < Minitest::Test
       class Demo < Spwgl::App
         def draw
           Canvas2D.draw_rect(10, dynamic_x, 30, 40, color: Color.blue)
+          Canvas2D.draw_circle(10, 20)
+          Canvas2D.draw_line(Vec2.new(0, 0))
         end
       end
 
@@ -120,7 +122,25 @@ class GraphicsAppCompilerTest < Minitest::Test
     RUBY
 
     assert_empty plan.rects
+    assert_empty plan.circles
+    assert_empty plan.lines
     assert_includes plan.diagnostics.map(&:message), "unsupported Canvas2D.draw_rect arguments"
+    assert_includes plan.diagnostics.map(&:message), "unsupported Canvas2D.draw_circle arguments"
+    assert_includes plan.diagnostics.map(&:message), "unsupported Canvas2D.draw_line arguments"
+  end
+
+  def test_reports_unsupported_canvas_command
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def draw
+          Canvas2D.draw_triangle(1, 2, 3, 4, 5, 6, color: Color.blue)
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_includes plan.diagnostics.map(&:message), "unsupported Canvas2D.draw_triangle command"
   end
 
   def test_extracts_draw_commands_from_local_values_and_expressions
@@ -179,6 +199,24 @@ class GraphicsAppCompilerTest < Minitest::Test
     RUBY
 
     assert_equal [0.1, 0.2, 0.3, 0.75], plan.clear
+  end
+
+  def test_reports_unsupported_clear_and_draw_colors
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def draw
+          clear(Color.rgb(0.1, 0.2))
+          Canvas2D.draw_rect(1, 2, 3, 4, color: Color.rgba(0.1, 0.2, 0.3))
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_equal Spwgl::Codegen::GraphicsAppCompiler::DEFAULT_CLEAR, plan.clear
+    assert_equal [1.0, 0.0, 0.0, 1.0], plan.rects.first.color
+    assert_includes plan.diagnostics.map(&:message), "unsupported clear color"
+    assert_includes plan.diagnostics.map(&:message), "unsupported Canvas2D.draw_rect color"
   end
 
   def test_clear_detection_ignores_receiver_calls
