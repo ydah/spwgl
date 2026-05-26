@@ -40,6 +40,32 @@ class CLITest < Minitest::Test
     end
   end
 
+  def test_build_suppresses_type_cascade_after_ssl_errors
+    Dir.mktmpdir do |dir|
+      shader = File.join(dir, "shader.rb")
+      dist = File.join(dir, "dist")
+      File.write(shader, <<~RUBY)
+        class BadFS < Spwgl::FragmentShader
+          fs_out :color, Color
+
+          def main
+            values = [1.0]
+            color = Vec2.new(0.0, 0.0)
+          end
+        end
+      RUBY
+      stdout = StringIO.new
+      stderr = StringIO.new
+
+      status = Spwgl::CLI.new(["build", shader, "--out-dir", dist], stdout: stdout, stderr: stderr).run
+
+      assert_equal 1, status
+      assert_includes stderr.string, "arrays are not representable in SSL"
+      refute_includes stderr.string, "cannot assign Vec2 to color"
+      refute_path_exists dist
+    end
+  end
+
   private
 
   def without_emcc

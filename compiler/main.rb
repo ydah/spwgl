@@ -93,7 +93,10 @@ module Spwgl
       errors = []
       type_results = {}
       shaders.each do |shader|
-        errors.concat(Analyzer::SSLValidator.validate(shader))
+        shader_errors = Analyzer::SSLValidator.validate(shader)
+        errors.concat(shader_errors)
+        next unless shader_errors.empty?
+
         type_result = Analyzer::TypeInference.infer_shader(shader)
         type_results[shader] = type_result
         errors.concat(type_result.errors)
