@@ -140,6 +140,7 @@ module Spwgl
               this.width = 800;
               this.height = 600;
               this.materials = [];
+              this.materialResources = new Map();
               this.depthTexture = null;
               this.depthView = null;
               this.clearColor = [0, 0, 0, 1];
@@ -196,6 +197,7 @@ module Spwgl
               this.height = config.height || 600;
               this.materials = Array.isArray(config.materials) ? config.materials : [];
               this.reportMaterialShaderDiagnostics();
+              this.prepareMaterialResources();
               this.canvas.style.width = `${this.width}px`;
               this.canvas.style.height = `${this.height}px`;
               this.resizeCanvas();
@@ -222,6 +224,89 @@ module Spwgl
                 if (material.fragment && !shaders.fragment) missing.push(`fragment ${material.fragment}`);
               }
               if (missing.length > 0) showOverlay(runtimeOverlay, `Material shader not found:\\n${missing.join("\\n")}`);
+            }
+
+            materialUniformBindings(shader) {
+              const bindings = shader?.uniforms;
+              if (!Array.isArray(bindings)) return [];
+              return bindings.filter((binding) => binding.kind === "uniform_buffer");
+            }
+
+            prepareMaterialResources() {
+              this.materialResources.clear();
+              this.materials.forEach((material, materialIndex) => {
+                const shaders = this.materialShaders(material);
+                for (const [stage, shader] of Object.entries(shaders)) {
+                  for (const binding of this.materialUniformBindings(shader)) {
+                    const buffer = this.createMaterialUniformBuffer(material, binding);
+                    if (!buffer) continue;
+                    this.materialResources.set(`${materialIndex}:${stage}:${binding.binding}`, {
+                      shader,
+                      binding,
+                      buffer,
+                      dirty: false
+                    });
+                  }
+                }
+              });
+            }
+
+            createMaterialUniformBuffer(material, binding) {
+              if (!binding.size || !Array.isArray(binding.fields)) return null;
+
+              const data = new ArrayBuffer(binding.size);
+              const view = new DataView(data);
+              for (const field of binding.fields) {
+                this.writeUniformField(view, field, this.materialUniformValue(material, field.name));
+              }
+              const buffer = this.device.createBuffer({
+                size: binding.size,
+                usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+              });
+              this.device.queue.writeBuffer(buffer, 0, data);
+              return buffer;
+            }
+
+            materialUniformValue(material, name) {
+              const uniforms = material.uniforms || {};
+              return Object.prototype.hasOwnProperty.call(uniforms, name) ? uniforms[name] : undefined;
+            }
+
+            writeUniformField(view, field, value) {
+              const offset = field.offset || 0;
+              if (field.type === "Float") {
+                view.setFloat32(offset, Number(value || 0), true);
+              } else if (field.type === "Int") {
+                view.setInt32(offset, Number(value || 0), true);
+              } else if (field.type === "Bool") {
+                view.setUint32(offset, value ? 1 : 0, true);
+              } else if (field.type === "Vec2") {
+                this.writeFloatVector(view, offset, value, 2);
+              } else if (field.type === "Vec3") {
+                this.writeFloatVector(view, offset, value, 3);
+              } else if (field.type === "Vec4" || field.type === "Color" || field.type === "Quat") {
+                this.writeFloatVector(view, offset, value, 4);
+              } else if (field.type === "Mat3") {
+                this.writeMatrix(view, offset, value, 3);
+              } else if (field.type === "Mat4") {
+                this.writeMatrix(view, offset, value, 4);
+              }
+            }
+
+            writeFloatVector(view, offset, value, size) {
+              const values = Array.isArray(value) ? value : [];
+              for (let index = 0; index < size; index += 1) {
+                view.setFloat32(offset + index * 4, Number(values[index] || 0), true);
+              }
+            }
+
+            writeMatrix(view, offset, value, size) {
+              const values = Array.isArray(value) ? value : [];
+              for (let column = 0; column < size; column += 1) {
+                for (let row = 0; row < size; row += 1) {
+                  view.setFloat32(offset + (column * 4 + row) * 4, Number(values[row * size + column] || 0), true);
+                }
+              }
             }
 
             resizeCanvas() {

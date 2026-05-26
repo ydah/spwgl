@@ -49,6 +49,11 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "shaderManifestEntry(className)"
       assert_includes runtime, "materialShaders(material)"
       assert_includes runtime, "Material shader not found"
+      assert_includes runtime, "this.materialResources = new Map()"
+      assert_includes runtime, "prepareMaterialResources()"
+      assert_includes runtime, "createMaterialUniformBuffer(material, binding)"
+      assert_includes runtime, "writeUniformField(view, field, this.materialUniformValue(material, field.name))"
+      assert_includes runtime, "dirty: false"
     end
   end
 
