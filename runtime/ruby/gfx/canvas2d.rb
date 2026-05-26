@@ -34,4 +34,4 @@ module Spwgl
   end
 end
 
-Canvas2D = Spwgl::Canvas2D unless Object.const_defined?(:Canvas2D)
+Canvas2D = Spwgl::Canvas2D unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Canvas2D)

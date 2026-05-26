@@ -30,5 +30,4 @@ module Spwgl
   end
 end
 
-Input = Spwgl::Input unless Object.const_defined?(:Input)
-
+Input = Spwgl::Input unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Input)

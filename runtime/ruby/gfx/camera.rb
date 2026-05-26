@@ -28,5 +28,4 @@ module Spwgl
   end
 end
 
-Camera = Spwgl::Camera unless Object.const_defined?(:Camera)
-
+Camera = Spwgl::Camera unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Camera)

@@ -18,5 +18,4 @@ module Spwgl
   end
 end
 
-Audio = Spwgl::Audio unless Object.const_defined?(:Audio)
-
+Audio = Spwgl::Audio unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Audio)

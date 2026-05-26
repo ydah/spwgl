@@ -27,4 +27,4 @@ module Spwgl
   end
 end
 
-Material = Spwgl::Material unless Object.const_defined?(:Material)
+Material = Spwgl::Material unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Material)

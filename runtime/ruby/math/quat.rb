@@ -91,5 +91,4 @@ module Spwgl
   end
 end
 
-Quat = Spwgl::Quat unless Object.const_defined?(:Quat)
-
+Quat = Spwgl::Quat unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Quat)

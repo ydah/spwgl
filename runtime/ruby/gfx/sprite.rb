@@ -12,5 +12,4 @@ module Spwgl
   end
 end
 
-Sprite = Spwgl::Sprite unless Object.const_defined?(:Sprite)
-
+Sprite = Spwgl::Sprite unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Sprite)

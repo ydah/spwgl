@@ -113,4 +113,4 @@ module Spwgl
   end
 end
 
-Color = Spwgl::Color unless Object.const_defined?(:Color)
+Color = Spwgl::Color unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Color)

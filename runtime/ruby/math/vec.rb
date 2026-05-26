@@ -221,6 +221,6 @@ module Spwgl
   end
 end
 
-Vec2 = Spwgl::Vec2 unless Object.const_defined?(:Vec2)
-Vec3 = Spwgl::Vec3 unless Object.const_defined?(:Vec3)
-Vec4 = Spwgl::Vec4 unless Object.const_defined?(:Vec4)
+Vec2 = Spwgl::Vec2 unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Vec2)
+Vec3 = Spwgl::Vec3 unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Vec3)
+Vec4 = Spwgl::Vec4 unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Vec4)

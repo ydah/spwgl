@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
 
+require "open3"
 require_relative "../test_helper"
 require "spwgl"
 
@@ -80,5 +81,23 @@ class GfxTest < Minitest::Test
     assert_same node, entry.node
     assert_same material, entry.material
     assert_equal [entry], scene.nodes
+  end
+
+  def test_global_aliases_can_be_disabled
+    script = <<~RUBY
+      require "spwgl"
+      raise "Vec2 alias installed" if Object.const_defined?(:Vec2)
+      raise "Spwgl::Vec2 missing" unless Spwgl.const_defined?(:Vec2)
+    RUBY
+
+    _stdout, stderr, status = Open3.capture3(
+      { "SPWGL_GLOBAL_ALIASES" => "0" },
+      "ruby",
+      "-I#{File.expand_path('../../runtime/ruby', __dir__)}",
+      "-e",
+      script
+    )
+
+    assert status.success?, stderr
   end
 end

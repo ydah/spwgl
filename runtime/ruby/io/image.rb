@@ -15,5 +15,4 @@ module Spwgl
   end
 end
 
-Image = Spwgl::Image unless Object.const_defined?(:Image)
-
+Image = Spwgl::Image unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Image)

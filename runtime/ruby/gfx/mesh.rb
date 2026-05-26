@@ -56,4 +56,4 @@ module Spwgl
   end
 end
 
-Mesh = Spwgl::Mesh unless Object.const_defined?(:Mesh)
+Mesh = Spwgl::Mesh unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Mesh)

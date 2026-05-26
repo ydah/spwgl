@@ -210,6 +210,5 @@ module Spwgl
   end
 end
 
-Mat3 = Spwgl::Mat3 unless Object.const_defined?(:Mat3)
-Mat4 = Spwgl::Mat4 unless Object.const_defined?(:Mat4)
-
+Mat3 = Spwgl::Mat3 unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Mat3)
+Mat4 = Spwgl::Mat4 unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Mat4)

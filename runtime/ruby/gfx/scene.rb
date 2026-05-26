@@ -18,4 +18,4 @@ module Spwgl
   end
 end
 
-Scene = Spwgl::Scene unless Object.const_defined?(:Scene)
+Scene = Spwgl::Scene unless ENV["SPWGL_GLOBAL_ALIASES"] == "0" || Object.const_defined?(:Scene)
