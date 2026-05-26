@@ -130,4 +130,25 @@ class WasmBackendTest < Minitest::Test
       refute_path_exists File.join(dist, "app.wasm")
     end
   end
+
+  def test_graphics_c_uses_named_kind_constants
+    Dir.mktmpdir do |dir|
+      input = File.join(dir, "app.rb")
+      File.write(input, <<~RUBY)
+        class Demo < Spwgl::App
+        end
+
+        Spwgl.run(Demo, kind: "pong")
+      RUBY
+
+      metadata = Spwgl::Codegen::GraphicsAppCompiler.compile(input)
+      c_source = NoToolchainBackend.new(root: dir).send(:graphics_c, metadata)
+
+      assert_includes c_source, "#define SPWGL_KIND_PONG 3"
+      assert_includes c_source, "if (kind === SPWGL_KIND_PONG) runtime.setupPong();"
+      assert_includes c_source, "if (kind === SPWGL_KIND_PONG) runtime.drawPong(dt);"
+      assert_includes c_source, "spwgl_kind_setup(SPWGL_KIND_PONG);"
+      refute_includes c_source, "if (kind === 3)"
+    end
+  end
 end
