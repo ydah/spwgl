@@ -145,6 +145,22 @@ class WGSLBackendTest < Minitest::Test
     assert_includes wgsl, "let v = pow(uv.x, 2.2);"
   end
 
+  def test_generates_pow_float_promotions
+    wgsl = compile(<<~RUBY)
+      class PowPromotionFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          count = 2
+          v = count ** 3
+          color = Color.rgb(v, v, v)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "let v = pow(f32(count), 3.0);"
+  end
+
   def test_generates_vector_operator
     wgsl = compile(<<~RUBY)
       class VecOpFS < Spwgl::FragmentShader
