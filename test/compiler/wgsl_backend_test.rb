@@ -249,18 +249,27 @@ class WGSLBackendTest < Minitest::Test
 
         def main
           m = Mat3.new(
-            1.0, 0.0, 0.0,
-            0.0, 1.0, 0.0,
-            0.0, 0.0, 1.0
+            1.0, 2.0, 3.0,
+            4.0, 5.0, 6.0,
+            7.0, 8.0, 9.0
+          )
+          m4 = Mat4.new(
+            1.0, 0.0, 0.0, 2.0,
+            0.0, 1.0, 0.0, 3.0,
+            0.0, 0.0, 1.0, 4.0,
+            0.0, 0.0, 0.0, 1.0
           )
           transformed = m * normal
+          position = m4 * Vec4.new(normal, 1.0)
           color = Color.rgba(transformed.x, transformed.y, transformed.z, 1.0)
         end
       end
     RUBY
 
-    assert_includes wgsl, "let m = mat3x3<f32>(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0);"
+    assert_includes wgsl, "let m = mat3x3<f32>(1.0, 4.0, 7.0, 2.0, 5.0, 8.0, 3.0, 6.0, 9.0);"
+    assert_includes wgsl, "let m4 = mat4x4<f32>(1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 3.0, 4.0, 1.0);"
     assert_includes wgsl, "let transformed = (m * normal);"
+    assert_includes wgsl, "let position = (m4 * vec4<f32>(normal, 1.0));"
   end
 
   def test_generates_float_clamp

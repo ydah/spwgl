@@ -244,8 +244,8 @@ module Spwgl
         when ["Vec2", :new] then "vec2<f32>(#{float_args(node).join(', ')})"
         when ["Vec3", :new] then "vec3<f32>(#{float_args(node).join(', ')})"
         when ["Vec4", :new] then "vec4<f32>(#{float_args(node).join(', ')})"
-        when ["Mat3", :new] then "mat3x3<f32>(#{float_args(node).join(', ')})"
-        when ["Mat4", :new] then "mat4x4<f32>(#{float_args(node).join(', ')})"
+        when ["Mat3", :new] then "mat3x3<f32>(#{matrix_args(node, 3).join(', ')})"
+        when ["Mat4", :new] then "mat4x4<f32>(#{matrix_args(node, 4).join(', ')})"
         when ["Color", :new], ["Color", :rgba] then "vec4<f32>(#{float_args(node).join(', ')})"
         when ["Color", :rgb] then "vec4<f32>(#{float_args(node).join(', ')}, 1.0)"
         when ["Float", :max] then "max(#{float_args(node).join(', ')})"
@@ -464,6 +464,13 @@ module Spwgl
 
       def float_args(node)
         (node.arguments&.arguments || []).map { |arg| generate_float_expression(arg) }
+      end
+
+      def matrix_args(node, size)
+        values = float_args(node)
+        (0...size).flat_map do |column|
+          (0...size).map { |row| values[row * size + column] }
+        end
       end
 
       def generate_float_expression(node)
