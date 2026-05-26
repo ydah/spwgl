@@ -83,6 +83,21 @@ class SSLValidatorTest < Minitest::Test
     assert_includes messages, "cannot return Vec2 from main (expected Color)"
   end
 
+  def test_malformed_output_name_does_not_crash_return_validation
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_out "color", Color
+
+        def main
+          return Color.rgb(1.0, 0.0, 0.0)
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::SSLValidator.validate(shader).map(&:message)
+    assert_includes messages, "shader declaration name must be a symbol literal"
+  end
+
   def test_infers_user_shader_function_from_call_site
     shader = extract_shader(<<~RUBY)
       class GoodFS < Spwgl::FragmentShader

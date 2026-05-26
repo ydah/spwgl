@@ -99,13 +99,14 @@ module Spwgl
           add_error(node, "nested class definitions are not allowed in shader code") if node_class == "Prism::ClassNode"
           validate_call(node, method.name) if node.is_a?(Prism::CallNode)
           validate_return(node) if node.is_a?(Prism::ReturnNode)
-          assigned_outputs << @shader.outputs.first.name.to_sym if method.name == :main && direct_fragment_return?(node)
+          assigned_outputs << @shader.outputs.first.name.to_sym if method.name == :main && direct_fragment_return?(node) && @shader.outputs.first.name
           validate_local_write(node, assigned_outputs) if node.is_a?(Prism::LocalVariableWriteNode)
         end
 
         return unless method.name == :main
 
         @shader.outputs.each do |decl|
+          next unless decl.name
           next if assigned_outputs.include?(decl.name.to_sym)
 
           add_location_error(decl.location, "shader output #{decl.name} is never assigned")
@@ -142,7 +143,7 @@ module Spwgl
         if name == :gl_position && @shader.stage != :vertex
           add_error(node, "gl_position is only valid in vertex shaders")
         end
-        assigned_outputs << name if name == :gl_position || @shader.outputs.any? { |decl| decl.name.to_sym == name }
+        assigned_outputs << name if name == :gl_position || @shader.outputs.any? { |decl| decl.name&.to_sym == name }
       end
 
       def validate_forbidden_literal(node, node_class)
