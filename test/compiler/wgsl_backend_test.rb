@@ -229,6 +229,27 @@ class WGSLBackendTest < Minitest::Test
     assert_includes wgsl, "let pulse = clamp(clamp_fs_uniforms.time, 0.0, 1.0);"
   end
 
+  def test_generates_float_builtin_promotions
+    wgsl = compile(<<~RUBY)
+      class FloatBuiltinPromotionFS < Spwgl::FragmentShader
+        uniform :time, Float
+        fs_out :color, Color
+
+        def main
+          count = 1
+          hi = Float.max(count, time)
+          lo = Float.min(0, time)
+          clipped = Float.clamp(count, 0, 2.0)
+          color = Color.rgb(hi, lo, clipped)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "let hi = max(f32(count), float_builtin_promotion_fs_uniforms.time);"
+    assert_includes wgsl, "let lo = min(0.0, float_builtin_promotion_fs_uniforms.time);"
+    assert_includes wgsl, "let clipped = clamp(f32(count), 0.0, 2.0);"
+  end
+
   def test_generates_multiple_fragment_outputs
     wgsl = compile(<<~RUBY)
       class MultiOutFS < Spwgl::FragmentShader

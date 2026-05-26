@@ -197,9 +197,9 @@ module Spwgl
         when ["Mat4", :new] then "mat4x4<f32>(#{float_args(node).join(', ')})"
         when ["Color", :new], ["Color", :rgba] then "vec4<f32>(#{float_args(node).join(', ')})"
         when ["Color", :rgb] then "vec4<f32>(#{float_args(node).join(', ')}, 1.0)"
-        when ["Float", :max] then "max(#{args.join(', ')})"
-        when ["Float", :min] then "min(#{args.join(', ')})"
-        when ["Float", :clamp] then "clamp(#{args.join(', ')})"
+        when ["Float", :max] then "max(#{float_args(node).join(', ')})"
+        when ["Float", :min] then "min(#{float_args(node).join(', ')})"
+        when ["Float", :clamp] then "clamp(#{float_args(node).join(', ')})"
         else
           generate_instance_call(node, receiver, args)
         end
