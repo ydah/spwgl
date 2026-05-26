@@ -44,6 +44,8 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "device.lost.then"
       assert_includes runtime, "resizeCanvas()"
       assert_includes runtime, "devicePixelRatio"
+      assert_includes runtime, "this.materials = []"
+      assert_includes runtime, "this.materials = Array.isArray(config.materials) ? config.materials : []"
     end
   end
 

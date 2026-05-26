@@ -105,6 +105,28 @@ class WasmBackendTest < Minitest::Test
     end
   end
 
+  def test_graphics_js_fallback_exports_material_config
+    Dir.mktmpdir do |dir|
+      input = File.join(dir, "app.rb")
+      dist = File.join(dir, "dist")
+      File.write(input, <<~RUBY)
+        class Demo < Spwgl::App
+          def setup
+            @cube = Mesh.cube
+            @material = Material.new(vertex: PhongVS, fragment: PhongFS)
+          end
+        end
+
+        Spwgl.run(Demo)
+      RUBY
+
+      NoToolchainBackend.new(root: dir).build(input, dist)
+      app_js = File.read(File.join(dist, "app.js"))
+
+      assert_includes app_js, '"materials":[{"vertex":"PhongVS","fragment":"PhongFS"}]'
+    end
+  end
+
   def test_graphics_diagnostics_include_source_path
     Dir.mktmpdir do |dir|
       demo = File.join(dir, "demo.rb")

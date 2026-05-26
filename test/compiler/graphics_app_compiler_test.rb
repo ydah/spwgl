@@ -47,6 +47,26 @@ class GraphicsAppCompilerTest < Minitest::Test
     RUBY
 
     assert_equal "phong", plan.kind
+    assert_equal 1, plan.materials.length
+    assert_equal "PhongVS", plan.materials.first.vertex
+    assert_equal "PhongFS", plan.materials.first.fragment
+    assert_nil plan.materials.first.fragment_raw
+    assert_match %r{/app\.rb\z}, plan.materials.first.source_path
+  end
+
+  def test_records_raw_fragment_materials
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def setup
+          @material = Material.new(vertex: RawVS, fragment_raw: "fn fs_main() {}")
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_equal "RawVS", plan.materials.first.vertex
+    assert_equal "fn fs_main() {}", plan.materials.first.fragment_raw
   end
 
   def test_finds_app_class_in_required_file

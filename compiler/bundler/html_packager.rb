@@ -139,6 +139,7 @@ module Spwgl
               this.generatedShaders = generatedShaders || { code: "", manifest: null, module: null };
               this.width = 800;
               this.height = 600;
+              this.materials = [];
               this.depthTexture = null;
               this.depthView = null;
               this.clearColor = [0, 0, 0, 1];
@@ -193,6 +194,7 @@ module Spwgl
               document.title = config.title || "spwgl";
               this.width = config.width || 800;
               this.height = config.height || 600;
+              this.materials = Array.isArray(config.materials) ? config.materials : [];
               this.canvas.style.width = `${this.width}px`;
               this.canvas.style.height = `${this.height}px`;
               this.resizeCanvas();

@@ -7,8 +7,9 @@ module Spwgl
     GraphicsRect = Struct.new(:x, :y, :w, :h, :color, keyword_init: true)
     GraphicsCircle = Struct.new(:x, :y, :radius, :color, keyword_init: true)
     GraphicsLine = Struct.new(:x1, :y1, :x2, :y2, :width, :color, keyword_init: true)
+    GraphicsMaterial = Struct.new(:vertex, :fragment, :fragment_raw, :line, :column, :source_path, keyword_init: true)
     GraphicsDiagnostic = Struct.new(:message, :line, :column, :source_path, keyword_init: true)
-    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :kind, :diagnostics, keyword_init: true)
+    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :kind, :diagnostics, keyword_init: true)
 
     class GraphicsAppCompiler
       class NotGraphicsApp < StandardError; end
@@ -41,6 +42,7 @@ module Spwgl
         raise NotGraphicsApp, "App class not found" unless app_class
 
         validate_canvas_commands(app_class)
+        materials = material_bindings(app_class)
         GraphicsPlan.new(
           title: run_title(run_call) || File.basename(input_path),
           width: run_integer(run_call, :width) || 800,
@@ -49,7 +51,8 @@ module Spwgl
           rects: draw_commands(app_class, :draw_rect),
           circles: draw_commands(app_class, :draw_circle),
           lines: draw_commands(app_class, :draw_line),
-          kind: run_kind(run_call) || app_kind(app_class, input_path),
+          materials: materials,
+          kind: run_kind(run_call) || app_kind(app_class, input_path, materials),
           diagnostics: @diagnostics
         )
       end
@@ -218,8 +221,8 @@ module Spwgl
         end
       end
 
-      def app_kind(app_class, input_path)
-        explicit = setup_kind(app_class)
+      def app_kind(app_class, input_path, materials)
+        explicit = setup_kind(app_class, materials)
         return explicit if explicit
 
         class_name = app_class ? const_path(app_class.constant_path) : ""
@@ -234,22 +237,50 @@ module Spwgl
         "quad"
       end
 
-      def setup_kind(app_class)
+      def setup_kind(app_class, materials)
         setup = find_method(app_class, :setup)
         return nil unless setup&.body
 
         has_cube = false
-        has_material = false
         walk(setup.body) do |node|
           next unless node.is_a?(Prism::CallNode)
 
           has_cube ||= node.name == :cube && const_path(node.receiver) == "Mesh"
-          has_material ||= node.name == :new && const_path(node.receiver) == "Material"
         end
-        return "phong" if has_cube && has_material
+        return "phong" if has_cube && !materials.empty?
         return "cube" if has_cube
 
         nil
+      end
+
+      def material_bindings(app_class)
+        setup = find_method(app_class, :setup)
+        return [] unless setup&.body
+
+        materials = []
+        walk(setup.body) do |node|
+          next unless material_constructor?(node)
+
+          materials << material_from_call(node)
+        end
+        materials
+      end
+
+      def material_constructor?(node)
+        node.is_a?(Prism::CallNode) && node.name == :new && const_path(node.receiver) == "Material"
+      end
+
+      def material_from_call(node)
+        args = argument_nodes(node)
+        location = node.location
+        GraphicsMaterial.new(
+          vertex: constant_name(keyword_value_from_args(args, :vertex)),
+          fragment: constant_name(keyword_value_from_args(args, :fragment)),
+          fragment_raw: string_value(keyword_value_from_args(args, :fragment_raw)),
+          line: location.start_line,
+          column: location.start_column,
+          source_path: @node_source_paths[node.object_id]
+        )
       end
 
       def find_method(class_node, name)
@@ -272,6 +303,10 @@ module Spwgl
         when :white then "#ffffff"
         when :black then "#000000"
         end
+      end
+
+      def string_value(node)
+        node.unescaped if node.is_a?(Prism::StringNode)
       end
 
       def color_value(node, locals)
@@ -424,6 +459,12 @@ module Spwgl
         else
           node&.slice.to_s
         end
+      end
+
+      def constant_name(node)
+        return nil unless node.is_a?(Prism::ConstantReadNode) || node.is_a?(Prism::ConstantPathNode)
+
+        const_path(node)
       end
 
       def find_node(root, &block)
