@@ -148,7 +148,11 @@ module Spwgl
           return result if result
         end
 
-        return argument_types.first == "Vec2" ? "Color" : unknown(node, "Texture2D#sample expects Vec2") if receiver_type == "Texture2D" && node.name == :sample
+        if receiver_type == "Texture2D" && node.name == :sample
+          return "Color" if argument_types.length == 1 && argument_types.first == "Vec2"
+
+          return unknown(node, "Texture2D#sample expects one Vec2 argument")
+        end
 
         infer_instance_call(node, receiver_type, argument_types)
       end

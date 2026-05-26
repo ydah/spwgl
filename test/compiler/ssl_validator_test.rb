@@ -161,6 +161,23 @@ class SSLValidatorTest < Minitest::Test
     assert_includes messages, "Color.hex expects RRGGBB or RRGGBBAA"
   end
 
+  def test_texture_sample_requires_one_vec2_argument
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_in :uv, Vec2
+        uniform :tex, Texture2D
+        fs_out :color, Color
+
+        def main
+          color = tex.sample(uv, uv)
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::TypeInference.infer_shader(shader).errors.map(&:message)
+    assert_includes messages, "Texture2D#sample expects one Vec2 argument"
+  end
+
   def test_allows_color_hex_literals
     shader = extract_shader(<<~RUBY)
       class GoodFS < Spwgl::FragmentShader
