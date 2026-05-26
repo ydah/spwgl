@@ -242,6 +242,7 @@ module Spwgl
           EM_JS(void, spwgl_kind_setup, (int kind), {
             const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
+          #{kind_js_constants}
             if (kind === SPWGL_KIND_PONG) runtime.setupPong();
             if (kind === SPWGL_KIND_SPRITES) runtime.setupSprites(5000);
             if (kind === SPWGL_KIND_PARTICLES) runtime.setupParticles(1200);
@@ -251,6 +252,7 @@ module Spwgl
           EM_JS(void, spwgl_kind_frame, (int kind, double dt), {
             const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
+          #{kind_js_constants}
             if (kind === SPWGL_KIND_CUBE) runtime.drawCube(dt, false);
             if (kind === SPWGL_KIND_PHONG) runtime.drawCube(dt, true);
             if (kind === SPWGL_KIND_PONG) runtime.drawPong(dt);
@@ -342,6 +344,10 @@ module Spwgl
 
       def kind_defines
         KIND_IDS.map { |name, value| "#define #{kind_macro(name)} #{value}" }.join("\n")
+      end
+
+      def kind_js_constants
+        KIND_IDS.map { |name, value| "  const #{kind_macro(name)} = #{value};" }.join("\n")
       end
 
       def kind_macro(kind)

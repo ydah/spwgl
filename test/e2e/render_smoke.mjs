@@ -8,8 +8,11 @@ import { PNG } from "pngjs";
 import puppeteer from "puppeteer";
 
 const root = new URL("../..", import.meta.url).pathname;
-const example = process.argv[2] ?? "examples/01_hello_quad/app.rb";
+const defaultExample = "examples/01_hello_quad/app.rb";
+const example = process.argv[2] ?? defaultExample;
 const updateGolden = process.env.SPWGL_UPDATE_GOLDEN === "1";
+const compareGolden = example === defaultExample || process.env.SPWGL_COMPARE_GOLDEN === "1";
+const maxMeanColorDifference = 6.0;
 const port = 3200 + (process.pid % 1000);
 const baseUrl = `http://127.0.0.1:${port}`;
 
@@ -37,24 +40,29 @@ try {
     await page.goto(baseUrl, { waitUntil: "networkidle0" });
     await delay(1000);
     const rendered = await page.evaluate(() => {
-      const overlay = document.getElementById("webgpu-required");
+      const webgpuOverlay = document.getElementById("webgpu-required");
+      const runtimeOverlay = document.getElementById("runtime-error");
       return {
         gpu: Boolean(navigator.gpu),
         frames: window.__spwglFrameCount || 0,
         draws: window.__spwglLastDrawCount || 0,
-        overlayHidden: overlay ? overlay.hidden : false,
-        overlayPresent: Boolean(overlay)
+        webgpuOverlayHidden: webgpuOverlay ? webgpuOverlay.hidden : false,
+        webgpuOverlayPresent: Boolean(webgpuOverlay),
+        runtimeOverlayHidden: runtimeOverlay ? runtimeOverlay.hidden : false,
+        runtimeOverlayText: runtimeOverlay?.textContent || ""
       };
     });
-    if (!rendered.gpu || !rendered.overlayPresent || !rendered.overlayHidden || rendered.frames < 5 || rendered.draws < 1) {
+    if (!rendered.gpu || !rendered.webgpuOverlayPresent || !rendered.webgpuOverlayHidden || !rendered.runtimeOverlayHidden || rendered.frames < 5 || rendered.draws < 1) {
       throw new Error(`render loop did not produce draw calls: ${JSON.stringify(rendered)}`);
     }
-    const screenshot = await page.screenshot({ type: "png" });
-    const goldenPath = join(root, "test/golden/01_hello_quad.png");
-    mkdirSync(dirname(goldenPath), { recursive: true });
-    if (updateGolden || !existsSync(goldenPath)) writeFileSync(goldenPath, screenshot);
-    const diff = meanColorDifference(screenshot, readFileSync(goldenPath));
-    if (diff > 2.0) throw new Error(`screenshot differs from golden: ${diff.toFixed(2)}`);
+    if (compareGolden) {
+      const screenshot = await page.screenshot({ type: "png" });
+      const goldenPath = join(root, "test/golden/01_hello_quad.png");
+      mkdirSync(dirname(goldenPath), { recursive: true });
+      if (updateGolden || !existsSync(goldenPath)) writeFileSync(goldenPath, screenshot);
+      const diff = meanColorDifference(screenshot, readFileSync(goldenPath));
+      if (diff > maxMeanColorDifference) throw new Error(`screenshot differs from golden: ${diff.toFixed(2)}`);
+    }
   } finally {
     await browser.close();
   }

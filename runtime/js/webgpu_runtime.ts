@@ -866,7 +866,12 @@ class Runtime {
         entryPoint: "fs_main",
         targets: [{ format: this.format }]
       },
-      primitive: { topology: "triangle-list" }
+      primitive: { topology: "triangle-list" },
+      depthStencil: {
+        format: "depth24plus",
+        depthWriteEnabled: false,
+        depthCompare: "always"
+      }
     });
   }
 
