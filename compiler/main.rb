@@ -191,6 +191,7 @@ module Spwgl
         shader_manifest: artifact.shader_manifest_path || shader_manifest_path,
         app_js: artifact.app_js,
         app_wasm: artifact.app_wasm,
+        wasm_exports: artifact.wasm_exports || [],
         mode: artifact.mode,
         warnings: artifact.warnings || artifact.diagnostics,
         built_at: Time.now.to_f

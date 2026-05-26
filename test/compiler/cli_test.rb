@@ -34,6 +34,7 @@ class CLITest < Minitest::Test
       assert_equal File.join(dist, "shader_manifest.json"), metadata.fetch("shader_manifest")
       assert_equal File.join(dist, "app.js"), metadata.fetch("app_js")
       assert_nil metadata.fetch("app_wasm")
+      assert_equal [], metadata.fetch("wasm_exports")
       assert_kind_of Array, metadata.fetch("warnings")
       assert_path_exists File.join(dist, "shader_manifest.json")
       assert_includes stdout.string, "0 errors"

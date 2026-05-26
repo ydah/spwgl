@@ -16,6 +16,7 @@ module Spwgl
       :shader_path,
       :shader_manifest_path,
       :warnings,
+      :wasm_exports,
       keyword_init: true
     )
 
@@ -72,7 +73,8 @@ module Spwgl
           mode: :wasm,
           app_js: app_js,
           app_wasm: app_wasm,
-          diagnostics: ["used Spinel at #{bridge.root}"]
+          diagnostics: ["used Spinel at #{bridge.root}"],
+          wasm_exports: ["_main"]
         )
       end
 
@@ -96,7 +98,8 @@ module Spwgl
           mode: :graphics_wasm,
           app_js: app_js,
           app_wasm: app_wasm,
-          diagnostics: ["emitted WebGPU WASM frame module", *graphics_diagnostics(metadata)]
+          diagnostics: ["emitted WebGPU WASM frame module", *graphics_diagnostics(metadata)],
+          wasm_exports: graphics_wasm_exports
         )
       end
 
@@ -108,7 +111,8 @@ module Spwgl
           mode: :js_fallback,
           app_js: app_js,
           app_wasm: nil,
-          diagnostics: ["#{reason}; emitted JavaScript runtime", *graphics_diagnostics(metadata)]
+          diagnostics: ["#{reason}; emitted JavaScript runtime", *graphics_diagnostics(metadata)],
+          wasm_exports: []
         )
       end
 
@@ -120,7 +124,8 @@ module Spwgl
           mode: :js_fallback,
           app_js: app_js,
           app_wasm: nil,
-          diagnostics: ["#{reason}; emitted console JavaScript fallback"]
+          diagnostics: ["#{reason}; emitted console JavaScript fallback"],
+          wasm_exports: []
         )
       end
 
@@ -264,6 +269,10 @@ module Spwgl
             return 0;
           }
         C
+      end
+
+      def graphics_wasm_exports
+        %w[_main _spwgl_setup _spwgl_frame]
       end
 
       def js_command_calls(metadata)

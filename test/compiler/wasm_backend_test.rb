@@ -38,6 +38,7 @@ class WasmBackendTest < Minitest::Test
 
       assert_equal :js_fallback, artifact.mode
       assert_nil artifact.app_wasm
+      assert_equal [], artifact.wasm_exports
       assert_includes app_js, 'console.log("hi");'
       assert_includes app_js, 'kind":"console"'
     end
@@ -123,6 +124,7 @@ class WasmBackendTest < Minitest::Test
       artifact = backend.build(input, dist)
 
       assert_equal :js_fallback, artifact.mode
+      assert_equal [], artifact.wasm_exports
       assert_includes artifact.diagnostics.first, "emcc unavailable for graphics app"
       assert_path_exists File.join(dist, "app.js")
       refute_path_exists File.join(dist, "app.wasm")
