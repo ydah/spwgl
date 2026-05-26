@@ -53,4 +53,18 @@ class ParserTest < Minitest::Test
       assert_includes error.message, b
     end
   end
+
+  def test_parse_graph_reports_missing_required_file
+    Dir.mktmpdir do |dir|
+      entry = File.join(dir, "entry.rb")
+      File.write(entry, 'require_relative "missing"')
+
+      error = assert_raises(Spwgl::Frontend::Parser::LoadError) do
+        Spwgl::Frontend::Parser.parse_graph(entry)
+      end
+
+      assert_includes error.message, File.join(dir, "missing.rb")
+      assert_includes error.message, "file not found"
+    end
+  end
 end

@@ -50,6 +50,12 @@ class MathTest < Minitest::Test
     assert_in_delta 1.0, result.w, 0.000001
   end
 
+  def test_mat4_inverse_rejects_singular_matrix
+    error = assert_raises(ZeroDivisionError) { Mat4.new.inverse }
+
+    assert_equal "matrix is not invertible", error.message
+  end
+
   def test_quat_to_mat4
     quat = Quat.from_axis_angle(Vec3.new(0.0, 1.0, 0.0), 0.0)
     assert_equal Mat4.identity.to_a, quat.to_mat4.to_a
@@ -76,6 +82,12 @@ class MathTest < Minitest::Test
     assert_equal "hex color contains non-hex digits", error.message
   end
 
+  def test_color_hex_rejects_invalid_length
+    error = assert_raises(ArgumentError) { Color.hex("#fff") }
+
+    assert_equal "hex color must be RRGGBB or RRGGBBAA", error.message
+  end
+
   def test_color_clamp
     assert_equal [1.0, 0.0, 0.5, 1.0], Color.rgba(2.0, -1.0, 0.5, 4.0).clamp.to_a
   end
@@ -95,6 +107,8 @@ class MathTest < Minitest::Test
   end
 
   def test_vec_multiplication_type_errors_are_clear
+    assert_equal "Vec2 multiplication expects Numeric or Vec2", assert_raises(TypeError) { Vec2.new(1, 2) * "x" }.message
     assert_equal "Vec3 multiplication expects Numeric or Vec3", assert_raises(TypeError) { Vec3.new(1, 2, 3) * "x" }.message
+    assert_equal "Vec4 multiplication expects Numeric or Vec4", assert_raises(TypeError) { Vec4.new(1, 2, 3, 4) * "x" }.message
   end
 end
