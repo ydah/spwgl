@@ -98,7 +98,7 @@ module Spwgl
           validate_forbidden_literal(node, node_class)
           add_error(node, "nested class definitions are not allowed in shader code") if node_class == "Prism::ClassNode"
           validate_call(node, method.name) if node.is_a?(Prism::CallNode)
-          validate_return(node) if node.is_a?(Prism::ReturnNode)
+          validate_return(node, method.name) if node.is_a?(Prism::ReturnNode)
           assigned_outputs << @shader.outputs.first.name.to_sym if method.name == :main && direct_fragment_return?(node) && @shader.outputs.first.name
           validate_local_write(node, assigned_outputs) if node.is_a?(Prism::LocalVariableWriteNode)
         end
@@ -122,9 +122,13 @@ module Spwgl
         add_error(node, "recursive shader methods are not allowed") if node.receiver.nil? && node.name == method_name
       end
 
-      def validate_return(node)
+      def validate_return(node, method_name)
         args = node.arguments&.arguments || []
         add_error(node, "shader return must have exactly one value") unless args.length == 1
+        return unless method_name == :main
+        return if direct_fragment_return?(node)
+
+        add_error(node, "shader main return is only supported for single-output fragment shaders")
       end
 
       def direct_fragment_return?(node)

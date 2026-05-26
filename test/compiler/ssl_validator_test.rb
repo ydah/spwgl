@@ -414,6 +414,32 @@ class SSLValidatorTest < Minitest::Test
     assert_equal 2, messages.count("shader return must have exactly one value")
   end
 
+  def test_rejects_main_return_outside_single_output_fragment_shader
+    multi_output = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_out :color, Color
+        fs_out :normal, Vec3
+
+        def main
+          return Color.rgb(1.0, 0.0, 0.0)
+        end
+      end
+    RUBY
+    vertex = extract_shader(<<~RUBY)
+      class BadVS < Spwgl::VertexShader
+        def main
+          return Vec4.new(0.0, 0.0, 0.0, 1.0)
+        end
+      end
+    RUBY
+
+    multi_messages = Spwgl::Analyzer::SSLValidator.validate(multi_output).map(&:message)
+    vertex_messages = Spwgl::Analyzer::SSLValidator.validate(vertex).map(&:message)
+
+    assert_includes multi_messages, "shader main return is only supported for single-output fragment shaders"
+    assert_includes vertex_messages, "shader main return is only supported for single-output fragment shaders"
+  end
+
   private
 
   def extract_shader(source)
