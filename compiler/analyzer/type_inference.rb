@@ -70,6 +70,11 @@ module Spwgl
       end
 
       def assign_type(name, type, node)
+        if type.nil?
+          @locals[name.to_sym] = nil
+          return nil
+        end
+
         expected = @locals[name.to_sym]
         if expected && !compatible?(expected, type)
           add_error(node, "cannot assign #{type || 'unknown'} to #{name} (expected #{expected})")
@@ -89,7 +94,7 @@ module Spwgl
         when Prism::TrueNode, Prism::FalseNode
           "Bool"
         when Prism::LocalVariableReadNode
-          @locals[node.name.to_sym] || unknown(node, "undefined variable #{node.name}")
+          @locals.key?(node.name.to_sym) ? @locals[node.name.to_sym] : unknown(node, "undefined variable #{node.name}")
         when Prism::ConstantReadNode
           node.name.to_s
         when Prism::ParenthesesNode
@@ -119,6 +124,8 @@ module Spwgl
 
           left = infer_expression(node.receiver)
           right = infer_expression(args.first)
+          return nil if left.nil? || right.nil?
+
           return Builtins.operator_result(left, node.name, right) || unknown(node, "unsupported operator #{left} #{node.name} #{right}")
         end
 
@@ -161,6 +168,9 @@ module Spwgl
       end
 
       def infer_instance_call(node, receiver_type, argument_types)
+        return nil if node.receiver && receiver_type.nil?
+        return nil if argument_types.any?(&:nil?)
+
         if node.name == :normalize && vector?(receiver_type)
           return receiver_type if argument_types.empty?
 
@@ -225,6 +235,8 @@ module Spwgl
 
         left = infer_expression(node.receiver)
         right = infer_expression(args.first)
+        return nil if left.nil? || right.nil?
+
         return "Float" if compatible?("Float", left) && compatible?("Float", right)
 
         unknown(node, "unsupported operator #{left} ** #{right}")
@@ -243,6 +255,8 @@ module Spwgl
 
         left = infer_expression(node.receiver)
         right = infer_expression(args.first)
+        return nil if left.nil? || right.nil?
+
         return "Bool" if comparable?(left, right)
 
         unknown(node, "unsupported comparison #{left} #{node.name} #{right}")
@@ -251,6 +265,8 @@ module Spwgl
       def infer_boolean_operator(node)
         left = infer_expression(node.left)
         right = infer_expression(node.right)
+        return nil if left.nil? || right.nil?
+
         return "Bool" if left == "Bool" && right == "Bool"
 
         unknown(node, "boolean operators require Bool operands")
@@ -307,6 +323,8 @@ module Spwgl
       end
 
       def infer_unary_builtin(node, types)
+        return nil if types.any?(&:nil?)
+
         return builtin_numeric_result(types.first) if types.length == 1 && numeric?(types.first)
         return types.first if types.length == 1 && vector?(types.first)
 
@@ -314,12 +332,16 @@ module Spwgl
       end
 
       def infer_length_builtin(node, types)
+        return nil if types.any?(&:nil?)
+
         return "Float" if types.length == 1 && vector?(types.first)
 
         unknown(node, "#{node.name} expects one vector argument")
       end
 
       def infer_two_arg_builtin(node, types)
+        return nil if types.any?(&:nil?)
+
         return "Float" if node.name == :distance && types.length == 2 && types.first == types.last && vector?(types.first)
         return types.first if node.name == :reflect && types.length == 2 && types.first == types.last && vector?(types.first)
 
@@ -327,6 +349,8 @@ module Spwgl
       end
 
       def infer_fixed_arity_builtin(node, types, arity)
+        return nil if types.any?(&:nil?)
+
         if types.length == arity && types.all? { |type| numeric?(type) }
           return "Float"
         end
@@ -339,6 +363,8 @@ module Spwgl
       end
 
       def infer_constructor(node, result_type, actual_types, signatures)
+        return nil if actual_types.any?(&:nil?)
+
         return result_type if signatures.any? { |signature| signature_matches?(signature, actual_types) }
 
         expected = signatures.map { |signature| "(#{signature.join(', ')})" }.join(" or ")
