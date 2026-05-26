@@ -36,6 +36,31 @@ class SSLValidatorTest < Minitest::Test
     assert type_errors.any? { |message| message.include?("cannot assign Vec2 to color") }
   end
 
+  def test_rejects_unsupported_shader_constructs_by_allowlist
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          while true
+            break
+          end
+
+          case 1
+          when 1
+            color = Color.rgb(1.0, 0.0, 0.0)
+          end
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::SSLValidator.validate(shader).map(&:message)
+    assert_includes messages, "unsupported SSL construct WhileNode"
+    assert_includes messages, "unsupported SSL construct BreakNode"
+    assert_includes messages, "unsupported SSL construct CaseNode"
+    assert_includes messages, "unsupported SSL construct WhenNode"
+  end
+
   def test_accepts_simple_fragment_shader
     shader = extract_shader(<<~RUBY)
       class GoodFS < Spwgl::FragmentShader

@@ -18,6 +18,33 @@ module Spwgl
     class SSLValidator
       IO_METHODS = %i[puts print p].freeze
       DYNAMIC_METHODS = %i[eval instance_eval send define_method method_missing].freeze
+      SUPPORTED_NODE_CLASSES = %w[
+        Prism::AndNode
+        Prism::ArgumentsNode
+        Prism::ArrayNode
+        Prism::CallNode
+        Prism::ClassNode
+        Prism::ConstantPathNode
+        Prism::ConstantReadNode
+        Prism::ElseNode
+        Prism::FalseNode
+        Prism::FloatNode
+        Prism::HashNode
+        Prism::IfNode
+        Prism::IntegerNode
+        Prism::InterpolatedStringNode
+        Prism::LocalVariableReadNode
+        Prism::LocalVariableWriteNode
+        Prism::NilNode
+        Prism::OrNode
+        Prism::ParenthesesNode
+        Prism::RangeNode
+        Prism::ReturnNode
+        Prism::StatementsNode
+        Prism::StringNode
+        Prism::SymbolNode
+        Prism::TrueNode
+      ].freeze
       DECLARATIONS_BY_STAGE = {
         vertex: %i[vs_in vs_out uniform],
         fragment: %i[fs_in fs_out uniform]
@@ -95,6 +122,7 @@ module Spwgl
           if (node_class == "Prism::StringNode" || node_class == "Prism::InterpolatedStringNode") && !color_hex_literal?(node, ancestors)
             add_error(node, "string values are not representable in SSL")
           end
+          validate_supported_node(node, node_class)
           validate_forbidden_literal(node, node_class)
           add_error(node, "nested class definitions are not allowed in shader code") if node_class == "Prism::ClassNode"
           validate_call(node, method.name) if node.is_a?(Prism::CallNode)
@@ -140,6 +168,12 @@ module Spwgl
         return if unsupported_params(method).empty?
 
         add_error(method, "shader helper methods only support required positional arguments")
+      end
+
+      def validate_supported_node(node, node_class)
+        return if SUPPORTED_NODE_CLASSES.include?(node_class)
+
+        add_error(node, "unsupported SSL construct #{node_class.delete_prefix('Prism::')}")
       end
 
       def validate_local_write(node, assigned_outputs)
