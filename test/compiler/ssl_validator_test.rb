@@ -178,6 +178,23 @@ class SSLValidatorTest < Minitest::Test
     assert_includes messages, "Texture2D#sample expects one Vec2 argument"
   end
 
+  def test_texture_unsupported_call_lists_sample_candidate
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_in :uv, Vec2
+        uniform :tex, Texture2D
+        fs_out :color, Color
+
+        def main
+          color = tex.fetch(uv)
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::TypeInference.infer_shader(shader).errors.map(&:message)
+    assert_includes messages, "unsupported call Texture2D.fetch (candidates: sample)"
+  end
+
   def test_vector_instance_methods_validate_arity_and_argument_types
     shader = extract_shader(<<~RUBY)
       class BadFS < Spwgl::FragmentShader

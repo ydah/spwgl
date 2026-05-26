@@ -433,7 +433,8 @@ module Spwgl
           "Vec2" => " (candidates: normalize, dot, x, y, xy)",
           "Vec3" => " (candidates: normalize, dot, cross, x, y, z, xy, xyz)",
           "Vec4" => " (candidates: normalize, dot, x, y, z, w, xy, xyz, rgba)",
-          "Color" => " (candidates: rgb, rgba, x, y, z, w)"
+          "Color" => " (candidates: rgb, rgba, x, y, z, w)",
+          "Texture2D" => " (candidates: sample)"
         }
         candidates.fetch(receiver_type, "")
       end
