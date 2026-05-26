@@ -44,4 +44,10 @@ class GfxTest < Minitest::Test
   ensure
     Canvas2D.reset
   end
+
+  def test_run_records_optional_kind_config
+    Spwgl.run(Class.new(Spwgl::App), width: 320, height: 240, title: "Demo", kind: "sprites")
+
+    assert_equal({ width: 320, height: 240, title: "Demo", kind: "sprites" }, Spwgl.config)
+  end
 end

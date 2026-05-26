@@ -97,15 +97,28 @@ class GraphicsAppCompilerTest < Minitest::Test
   def test_reports_non_literal_run_config
     plan = compile(<<~RUBY)
       WIDTH = 320
+      KIND = "sprites"
 
       class Demo < Spwgl::App
       end
 
-      Spwgl.run(Demo, width: WIDTH, height: 240, title: "Demo")
+      Spwgl.run(Demo, width: WIDTH, height: 240, title: "Demo", kind: KIND)
     RUBY
 
     assert_equal 800, plan.width
     assert_includes plan.diagnostics.map(&:message), "Spwgl.run width must be a literal integer"
+    assert_includes plan.diagnostics.map(&:message), "Spwgl.run kind must be a literal string"
+  end
+
+  def test_explicit_run_kind_overrides_path_and_class_fallback
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+      end
+
+      Spwgl.run(Demo, kind: "sprites")
+    RUBY
+
+    assert_equal "sprites", plan.kind
   end
 
   def test_reports_unsupported_draw_command_arguments

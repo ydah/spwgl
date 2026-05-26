@@ -46,7 +46,7 @@ module Spwgl
           rects: draw_commands(app_class, :draw_rect),
           circles: draw_commands(app_class, :draw_circle),
           lines: draw_commands(app_class, :draw_line),
-          kind: app_kind(app_class, input_path),
+          kind: run_kind(run_call) || app_kind(app_class, input_path),
           diagnostics: @diagnostics
         )
       end
@@ -80,9 +80,17 @@ module Spwgl
       end
 
       def run_title(run_call)
-        value = keyword_value(run_call, :title)
+        run_string(run_call, :title)
+      end
+
+      def run_kind(run_call)
+        run_string(run_call, :kind)
+      end
+
+      def run_string(run_call, key)
+        value = keyword_value(run_call, key)
         return value.unescaped if value.is_a?(Prism::StringNode)
-        add_diagnostic(value, "Spwgl.run title must be a literal string") if value
+        add_diagnostic(value, "Spwgl.run #{key} must be a literal string") if value
 
         nil
       end
