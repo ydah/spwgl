@@ -4,6 +4,7 @@ import * as appModule from "./app.js";
 import type {
   GeneratedAppModule,
   SpwglAppConfig,
+  SpwglAppKind,
   SpwglMaterialConfig,
   SpwglMeshConfig,
   SpwglRuntime,
@@ -192,6 +193,16 @@ const canvas = document.getElementById("spwgl-canvas");
 const webgpuOverlay = document.getElementById("webgpu-required");
 const runtimeOverlay = document.getElementById("runtime-error");
 const MAX_DT = 0.05;
+const KIND_BY_ID: Record<number, SpwglAppKind> = {
+  0: "quad",
+  1: "cube",
+  2: "phong",
+  3: "pong",
+  4: "sprites",
+  5: "particles",
+  6: "post",
+  7: "voxels"
+};
 
 const typedAppModule = appModule as AppModule;
 
@@ -1012,6 +1023,33 @@ class Runtime implements SpwglRuntime {
         for (let y = 0; y < h; y += 1) this.voxels.push({ x, y, z });
       }
     }
+  }
+
+  setupKind(kind: SpwglAppKind): void {
+    if (kind === "pong") this.setupPong();
+    if (kind === "sprites") this.setupSprites(5000);
+    if (kind === "particles") this.setupParticles(1200);
+    if (kind === "voxels") this.setupVoxels();
+  }
+
+  setupKindById(kindId: number): void {
+    const kind = KIND_BY_ID[kindId];
+    if (kind) this.setupKind(kind);
+  }
+
+  drawKind(kind: SpwglAppKind, dt: number): void {
+    if (kind === "cube") this.drawCube(dt, false);
+    if (kind === "phong") this.drawCube(dt, true);
+    if (kind === "pong") this.drawPong(dt);
+    if (kind === "sprites") this.drawSprites(dt);
+    if (kind === "particles") this.drawParticles(dt);
+    if (kind === "post") this.drawPost(dt);
+    if (kind === "voxels") this.drawVoxels(dt);
+  }
+
+  drawKindById(kindId: number, dt: number): void {
+    const kind = KIND_BY_ID[kindId];
+    if (kind) this.drawKind(kind, dt);
   }
 
   drawVoxels(dt: number): void {

@@ -155,23 +155,14 @@ module Spwgl
             #{puts_text ? "console.log(#{puts_text.inspect});" : ""}
             Object.assign(state, initialState);
             runtime.configure(appConfig);
-            if (appConfig.kind === "pong") runtime.setupPong();
-            if (appConfig.kind === "sprites") runtime.setupSprites(5000);
-            if (appConfig.kind === "particles") runtime.setupParticles(1200);
-            if (appConfig.kind === "voxels") runtime.setupVoxels();
+            runtime.setupKind(appConfig.kind);
           }
 
           export function frame(runtime, dt) {
             #{js_update_calls(metadata)}
             runtime.beginFrame(#{JSON.generate(metadata.clear)});
             #{command_calls}
-            if (appConfig.kind === "cube") runtime.drawCube(dt, false);
-            if (appConfig.kind === "phong") runtime.drawCube(dt, true);
-            if (appConfig.kind === "pong") runtime.drawPong(dt);
-            if (appConfig.kind === "sprites") runtime.drawSprites(dt);
-            if (appConfig.kind === "particles") runtime.drawParticles(dt);
-            if (appConfig.kind === "post") runtime.drawPost(dt);
-            if (appConfig.kind === "voxels") runtime.drawVoxels(dt);
+            runtime.drawKind(appConfig.kind, dt);
             runtime.endFrame();
           }
         JS
@@ -248,24 +239,13 @@ module Spwgl
           EM_JS(void, spwgl_kind_setup, (int kind), {
             const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
-          #{kind_js_constants}
-            if (kind === SPWGL_KIND_PONG) runtime.setupPong();
-            if (kind === SPWGL_KIND_SPRITES) runtime.setupSprites(5000);
-            if (kind === SPWGL_KIND_PARTICLES) runtime.setupParticles(1200);
-            if (kind === SPWGL_KIND_VOXELS) runtime.setupVoxels();
+            runtime.setupKindById(kind);
           });
 
           EM_JS(void, spwgl_kind_frame, (int kind, double dt), {
             const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
-          #{kind_js_constants}
-            if (kind === SPWGL_KIND_CUBE) runtime.drawCube(dt, false);
-            if (kind === SPWGL_KIND_PHONG) runtime.drawCube(dt, true);
-            if (kind === SPWGL_KIND_PONG) runtime.drawPong(dt);
-            if (kind === SPWGL_KIND_SPRITES) runtime.drawSprites(dt);
-            if (kind === SPWGL_KIND_PARTICLES) runtime.drawParticles(dt);
-            if (kind === SPWGL_KIND_POST) runtime.drawPost(dt);
-            if (kind === SPWGL_KIND_VOXELS) runtime.drawVoxels(dt);
+            runtime.drawKindById(kind, dt);
           });
 
           EM_JS(void, spwgl_end_frame, (void), {
@@ -396,10 +376,6 @@ module Spwgl
 
       def kind_defines
         KIND_IDS.map { |name, value| "#define #{kind_macro(name)} #{value}" }.join("\n")
-      end
-
-      def kind_js_constants
-        KIND_IDS.map { |name, value| "  const #{kind_macro(name)} = #{value};" }.join("\n")
       end
 
       def kind_macro(kind)

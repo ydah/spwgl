@@ -49,12 +49,16 @@ export interface SpwglRuntime {
   setupSprites?(count: number): void;
   setupParticles?(count: number): void;
   setupVoxels?(): void;
+  setupKind?(kind: SpwglAppKind): void;
+  setupKindById?(kindId: number): void;
   drawCube?(dt: number, phong: boolean): void;
   drawPong?(dt: number): void;
   drawSprites?(dt: number): void;
   drawParticles?(dt: number): void;
   drawPost?(dt: number): void;
   drawVoxels?(dt: number): void;
+  drawKind?(kind: SpwglAppKind, dt: number): void;
+  drawKindById?(kindId: number, dt: number): void;
   endFrame(): void;
 }
 

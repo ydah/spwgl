@@ -88,6 +88,9 @@ class WasmBackendTest < Minitest::Test
       app_js = File.read(File.join(dist, "app.js"))
 
       assert_includes app_js, "runtime.drawRect(1, 2, 3, 4, [1.0,0.0,0.5019607843137255,1.0]);"
+      assert_includes app_js, "runtime.setupKind(appConfig.kind);"
+      assert_includes app_js, "runtime.drawKind(appConfig.kind, dt);"
+      refute_includes app_js, 'if (appConfig.kind === "pong")'
     end
   end
 
@@ -256,13 +259,13 @@ class WasmBackendTest < Minitest::Test
       c_source = NoToolchainBackend.new(root: dir).send(:graphics_c, metadata)
 
       assert_includes c_source, "#define SPWGL_KIND_PONG 3"
-      assert_includes c_source, "const SPWGL_KIND_PONG = 3;"
-      assert_includes c_source, "if (kind === SPWGL_KIND_PONG) runtime.setupPong();"
-      assert_includes c_source, "if (kind === SPWGL_KIND_PONG) runtime.drawPong(dt);"
+      assert_includes c_source, "runtime.setupKindById(kind);"
+      assert_includes c_source, "runtime.drawKindById(kind, dt);"
       assert_includes c_source, "spwgl_kind_setup(SPWGL_KIND_PONG);"
       assert_includes c_source, "globalThis.__spwglBridge && globalThis.__spwglBridge.runtime"
       refute_includes c_source, "__spwglRuntime"
       refute_includes c_source, "if (kind === 3)"
+      refute_includes c_source, "if (kind === SPWGL_KIND_PONG)"
     end
   end
 
