@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:runtime": "esbuild runtime/js/spwgl-rt.ts --bundle --format=esm --outfile=dist/spwgl-rt.js",
+    "build:runtime": "esbuild runtime/js/webgpu_runtime.ts --format=esm --outfile=dist/spwgl-rt.js",
     "test": "make test",
     "e2e": "make e2e",
     "benchmark": "make benchmark"
