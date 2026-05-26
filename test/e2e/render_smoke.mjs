@@ -60,6 +60,7 @@ try {
       const goldenPath = join(root, "test/golden/01_hello_quad.png");
       mkdirSync(dirname(goldenPath), { recursive: true });
       if (updateGolden || !existsSync(goldenPath)) writeFileSync(goldenPath, screenshot);
+      assertHelloQuadSamples(screenshot);
       const diff = meanColorDifference(screenshot, readFileSync(goldenPath));
       if (diff > maxMeanColorDifference) throw new Error(`screenshot differs from golden: ${diff.toFixed(2)}`);
     }
@@ -97,4 +98,19 @@ function meanColorDifference(actualBuffer, expectedBuffer) {
     total += Math.abs(actual.data[i + 2] - expected.data[i + 2]);
   }
   return total / (pixels * 3);
+}
+
+function assertHelloQuadSamples(buffer) {
+  const png = PNG.sync.read(buffer);
+  const samples = [
+    { name: "red rectangle", x: 150, y: 150, rgb: [255, 0, 0] },
+    { name: "green circle", x: 360, y: 175, rgb: [0, 255, 0] },
+    { name: "blue line", x: 495, y: 180, rgb: [0, 51, 255] }
+  ];
+  for (const sample of samples) {
+    const index = (sample.y * png.width + sample.x) * 4;
+    const actual = [png.data[index], png.data[index + 1], png.data[index + 2]];
+    const delta = actual.reduce((sum, value, channel) => sum + Math.abs(value - sample.rgb[channel]), 0);
+    if (delta > 120) throw new Error(`${sample.name} sample mismatch: got ${actual.join(",")}`);
+  }
 }
