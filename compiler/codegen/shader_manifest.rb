@@ -53,7 +53,7 @@ module Spwgl
             wgsl_name: WGSLIdentifiers.ident(decl.name),
             type: decl.type,
             location: index
-          }
+          }.merge(source_location(decl))
         end
       end
 
@@ -84,14 +84,14 @@ module Spwgl
             kind: "texture",
             group: 1,
             binding: binding
-          }
+          }.merge(source_location(decl))
           bindings << {
             name: :"#{decl.name}_sampler",
             wgsl_name: :"#{WGSLIdentifiers.ident(decl.name)}_sampler",
             kind: "sampler",
             group: 1,
             binding: binding + texture_uniforms.length
-          }
+          }.merge(source_location(decl))
         end
 
         bindings
@@ -133,6 +133,16 @@ module Spwgl
 
       def texture_type?(type)
         type == "Texture2D"
+      end
+
+      def source_location(decl)
+        return {} unless decl.source_path && decl.location
+
+        {
+          source_path: decl.source_path,
+          line: decl.location.start_line,
+          column: decl.location.start_column
+        }
       end
     end
   end

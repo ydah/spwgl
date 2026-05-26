@@ -27,26 +27,31 @@ class ShaderManifestTest < Minitest::Test
     assert_equal "TextureFS", shader.fetch(:class_name)
     assert_equal :fragment, shader.fetch(:stage)
     assert_match %r{/shader\.rb\z}, shader.fetch(:source_path)
+    source_path = shader.fetch(:source_path)
     assert_equal "texture_fs_main", shader.fetch(:entry)
-    assert_equal({ name: :uv, wgsl_name: "uv", type: "Vec2", location: 0 }, shader.fetch(:inputs).first)
-    assert_equal({ name: :color, wgsl_name: "color", type: "Color", location: 0 }, shader.fetch(:outputs).first)
+    assert_declaration({ name: :uv, wgsl_name: "uv", type: "Vec2", location: 0, source_path: source_path, line: 2 }, shader.fetch(:inputs).first)
+    assert_declaration({ name: :color, wgsl_name: "color", type: "Color", location: 0, source_path: source_path, line: 7 }, shader.fetch(:outputs).first)
 
     bindings = shader.fetch(:uniforms)
     assert_equal "uniform_buffer", bindings[0].fetch(:kind)
     assert_equal 0, bindings[0].fetch(:binding)
     assert_equal 96, bindings[0].fetch(:size)
     assert_equal 16, bindings[0].fetch(:align)
-    assert_equal({ name: :time, wgsl_name: "time", type: "Float", location: 0, offset: 0, size: 4, align: 4 }, bindings[0].fetch(:fields)[0])
-    assert_equal({ name: :normal, wgsl_name: "normal", type: "Vec3", location: 1, offset: 16, size: 12, align: 16 }, bindings[0].fetch(:fields)[1])
-    assert_equal({ name: :mvp, wgsl_name: "mvp", type: "Mat4", location: 2, offset: 32, size: 64, align: 16 }, bindings[0].fetch(:fields)[2])
+    assert_declaration({ name: :time, wgsl_name: "time", type: "Float", location: 0, offset: 0, size: 4, align: 4, source_path: source_path, line: 3 }, bindings[0].fetch(:fields)[0])
+    assert_declaration({ name: :normal, wgsl_name: "normal", type: "Vec3", location: 1, offset: 16, size: 12, align: 16, source_path: source_path, line: 4 }, bindings[0].fetch(:fields)[1])
+    assert_declaration({ name: :mvp, wgsl_name: "mvp", type: "Mat4", location: 2, offset: 32, size: 64, align: 16, source_path: source_path, line: 5 }, bindings[0].fetch(:fields)[2])
     assert_equal "texture", bindings[1].fetch(:kind)
     assert_equal :tex, bindings[1].fetch(:name)
     assert_equal "tex", bindings[1].fetch(:wgsl_name)
     assert_equal 1, bindings[1].fetch(:binding)
+    assert_equal source_path, bindings[1].fetch(:source_path)
+    assert_equal 6, bindings[1].fetch(:line)
     assert_equal "sampler", bindings[2].fetch(:kind)
     assert_equal :tex_sampler, bindings[2].fetch(:name)
     assert_equal :tex_sampler, bindings[2].fetch(:wgsl_name)
     assert_equal 2, bindings[2].fetch(:binding)
+    assert_equal source_path, bindings[2].fetch(:source_path)
+    assert_equal 6, bindings[2].fetch(:line)
   end
 
   def test_records_mangled_wgsl_names_for_reserved_words
@@ -76,5 +81,10 @@ class ShaderManifestTest < Minitest::Test
       shaders = Spwgl::Frontend::ShaderExtractor.extract(program).shaders
       return Spwgl::Codegen::ShaderManifest.build(shaders)
     end
+  end
+
+  def assert_declaration(expected, actual)
+    assert_equal expected, actual.slice(*expected.keys)
+    assert_kind_of Integer, actual.fetch(:column)
   end
 end
