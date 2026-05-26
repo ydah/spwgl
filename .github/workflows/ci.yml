@@ -16,6 +16,6 @@ jobs:
         with:
           node-version: "20"
       - run: bundle install
-      - run: npm install
+      - run: npm ci
       - run: make build
       - run: make test
