@@ -39,6 +39,7 @@ module Spwgl
         shaders = programs.flat_map { |program| Frontend::ShaderExtractor.extract(program).shaders }
         @shader_stages = shader_stages(shaders)
         @shader_uniform_names = shader_uniform_names(shaders)
+        @shader_interfaces = shader_interfaces(shaders)
         run_call = find_run_call(programs)
         raise NotGraphicsApp, "Spwgl.run not found" unless run_call
 
@@ -342,6 +343,7 @@ module Spwgl
         )
         validate_material_shader_stage(node, :vertex, material.vertex, :vertex)
         validate_material_shader_stage(node, :fragment, material.fragment, :fragment) if material.fragment
+        validate_material_linkage(node, material)
         material
       end
 
@@ -576,11 +578,44 @@ module Spwgl
         end
       end
 
+      def shader_interfaces(shaders)
+        shaders.each_with_object({}) do |shader, interfaces|
+          interfaces[shader.class_name] = {
+            inputs: shader.inputs,
+            outputs: shader.outputs
+          }
+        end
+      end
+
       def validate_material_shader_stage(node, role, class_name, expected)
         stage = @shader_stages[class_name]
         return unless stage && stage != expected
 
         add_diagnostic(node, "Material #{role} shader must reference a #{expected} shader")
+      end
+
+      def validate_material_linkage(node, material)
+        return unless @shader_stages[material.vertex] == :vertex && @shader_stages[material.fragment] == :fragment
+
+        vertex = @shader_interfaces[material.vertex]
+        fragment = @shader_interfaces[material.fragment]
+        return unless vertex && fragment
+
+        fragment.fetch(:inputs).each_with_index do |input, index|
+          output = vertex.fetch(:outputs)[index]
+          next if output && output.name == input.name && output.type == input.type
+
+          add_diagnostic(node, material_linkage_message(input, output, index))
+        end
+      end
+
+      def material_linkage_message(input, output, index)
+        input_label = "#{input.name}:#{input.type}"
+        if output
+          return "Material fragment input #{input_label} does not match vertex output #{output.name}:#{output.type} at location #{index}"
+        end
+
+        "Material fragment input #{input_label} is not produced by vertex shader output at location #{index}"
       end
 
       def validate_material_uniform_name(node, material, name)

@@ -107,6 +107,51 @@ class GraphicsAppCompilerTest < Minitest::Test
     messages = plan.diagnostics.map(&:message)
     assert_includes messages, "Material vertex shader must reference a vertex shader"
     assert_includes messages, "Material fragment shader must reference a fragment shader"
+    refute messages.any? { |message| message.start_with?("Material fragment input") }
+  end
+
+  def test_reports_material_shader_linkage_mismatches
+    plan = compile(<<~RUBY)
+      class BadVS < Spwgl::VertexShader
+        vs_out :normal, Vec3
+
+        def main
+          normal = Vec3.new(0.0, 0.0, 1.0)
+          gl_position = Vec4.new(0.0, 0.0, 0.0, 1.0)
+        end
+      end
+
+      class GoodVS < Spwgl::VertexShader
+        vs_out :uv, Vec2
+
+        def main
+          uv = Vec2.new(0.0, 0.0)
+          gl_position = Vec4.new(0.0, 0.0, 0.0, 1.0)
+        end
+      end
+
+      class DemoFS < Spwgl::FragmentShader
+        fs_in :uv, Vec2
+        fs_out :color, Color
+
+        def main
+          color = Color.rgba(uv.x, uv.y, 0.0, 1.0)
+        end
+      end
+
+      class Demo < Spwgl::App
+        def setup
+          @material = Material.new(vertex: BadVS, fragment: DemoFS)
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_includes(
+      plan.diagnostics.map(&:message),
+      "Material fragment input uv:Vec2 does not match vertex output normal:Vec3 at location 0"
+    )
   end
 
   def test_reports_material_uniforms_not_declared_by_shaders
