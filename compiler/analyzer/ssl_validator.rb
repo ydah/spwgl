@@ -98,6 +98,7 @@ module Spwgl
           validate_forbidden_literal(node, node_class)
           add_error(node, "nested class definitions are not allowed in shader code") if node_class == "Prism::ClassNode"
           validate_call(node, method.name) if node.is_a?(Prism::CallNode)
+          validate_return(node) if node.is_a?(Prism::ReturnNode)
           validate_local_write(node, assigned_outputs) if node.is_a?(Prism::LocalVariableWriteNode)
         end
 
@@ -117,6 +118,11 @@ module Spwgl
         add_error(node, "dynamic dispatch is not allowed in shader code") if DYNAMIC_METHODS.include?(node.name)
         add_error(node, "dynamic array mutation is not allowed in SSL") if node.name == :<<
         add_error(node, "recursive shader methods are not allowed") if node.receiver.nil? && node.name == method_name
+      end
+
+      def validate_return(node)
+        args = node.arguments&.arguments || []
+        add_error(node, "shader return must have exactly one value") unless args.length == 1
       end
 
       def validate_method_parameters(method)

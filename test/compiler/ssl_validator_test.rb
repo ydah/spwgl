@@ -292,6 +292,25 @@ class SSLValidatorTest < Minitest::Test
     assert_includes messages, "ranges are not representable in SSL"
   end
 
+  def test_rejects_return_without_exactly_one_value
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          return
+        end
+
+        def pair
+          return 1.0, 2.0
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::SSLValidator.validate(shader).map(&:message)
+    assert_equal 2, messages.count("shader return must have exactly one value")
+  end
+
   private
 
   def extract_shader(source)
