@@ -27,6 +27,14 @@ class WasmBackendTest < Minitest::Test
     end
   end
 
+  SuppliedMetadataBackend = Class.new(NoToolchainBackend) do
+    private
+
+    def graphics_metadata(_input_path)
+      raise "graphics metadata should be supplied by the caller"
+    end
+  end
+
   def test_non_graphics_program_uses_console_js_fallback
     Dir.mktmpdir do |dir|
       input = File.join(dir, "hello.rb")
@@ -127,6 +135,28 @@ class WasmBackendTest < Minitest::Test
       assert_includes app_js, '"meshes":[{"kind":"cube","positions":'
       assert_includes app_js, '"indices":[0,1,2,0,2,3'
       assert_includes app_js, '"materials":[{"vertex":"PhongVS","fragment":"PhongFS","uniforms":{"time":1.0}}]'
+    end
+  end
+
+  def test_build_accepts_precompiled_graphics_metadata
+    Dir.mktmpdir do |dir|
+      input = File.join(dir, "app.rb")
+      dist = File.join(dir, "dist")
+      File.write(input, <<~RUBY)
+        class Demo < Spwgl::App
+          def draw
+            Canvas2D.draw_rect(1, 2, 3, 4, color: Color.blue)
+          end
+        end
+
+        Spwgl.run(Demo)
+      RUBY
+      metadata = Spwgl::Codegen::GraphicsAppCompiler.compile(input)
+
+      artifact = SuppliedMetadataBackend.new(root: dir).build(input, dist, graphics_metadata: metadata)
+
+      assert_equal :js_fallback, artifact.mode
+      assert_path_exists File.join(dist, "app.js")
     end
   end
 

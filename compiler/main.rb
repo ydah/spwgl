@@ -60,9 +60,10 @@ module Spwgl
       shader_path = File.join(dist_dir, "shaders.wgsl")
       File.write(shader_path, Codegen::WGSLBackend.generate(shaders, type_results: validation.type_results))
       shader_manifest_path = write_shader_manifest(dist_dir, shaders)
-      artifact = Codegen::WasmBackend.new(root: @root).build(input, dist_dir)
+      graphics_metadata = compile_graphics_metadata(input)
+      artifact = Codegen::WasmBackend.new(root: @root).build(input, dist_dir, graphics_metadata: graphics_metadata)
       annotate_artifact(artifact, shader_path, shader_manifest_path)
-      Bundler::HTMLPackager.new(root: @root).package(dist_dir: dist_dir, title: title_from(programs))
+      Bundler::HTMLPackager.new(root: @root).package(dist_dir: dist_dir, title: graphics_metadata&.title || title_from(programs))
       write_build_metadata(dist_dir, input, programs, artifact, shader_manifest_path)
 
       @stdout.puts "built #{input} -> #{dist_dir}/ (#{artifact.mode})"
@@ -173,6 +174,12 @@ module Spwgl
         return title.unescaped if title.is_a?(Prism::StringNode)
       end
       "spwgl"
+    end
+
+    def compile_graphics_metadata(input)
+      Codegen::GraphicsAppCompiler.compile(input)
+    rescue Frontend::Parser::ParseError, Frontend::Parser::LoadError, Codegen::GraphicsAppCompiler::NotGraphicsApp
+      nil
     end
 
     def parse_graph(input)

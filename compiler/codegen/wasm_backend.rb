@@ -21,6 +21,7 @@ module Spwgl
     )
 
     class WasmBackend
+      GRAPHICS_METADATA_UNSET = Object.new
       KIND_IDS = {
         "quad" => 0,
         "cube" => 1,
@@ -36,10 +37,10 @@ module Spwgl
         @root = root
       end
 
-      def build(input_path, dist_dir)
+      def build(input_path, dist_dir, graphics_metadata: GRAPHICS_METADATA_UNSET)
         FileUtils.mkdir_p(dist_dir)
         remove_stale_artifacts(dist_dir)
-        metadata = graphics_metadata(input_path)
+        metadata = graphics_metadata.equal?(GRAPHICS_METADATA_UNSET) ? graphics_metadata(input_path) : graphics_metadata
 
         if metadata && emcc_available?
           build_graphics_wasm(metadata, dist_dir)
