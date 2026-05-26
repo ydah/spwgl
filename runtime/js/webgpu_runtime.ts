@@ -313,6 +313,8 @@ class Runtime implements SpwglRuntime {
   private lines: LineCommand[];
   private circles: CircleCommand[];
   private imageRects: ImageCommand[];
+  private rectInstanceBuffer: GPUBuffer | null;
+  private rectInstanceBufferCapacity: number;
   private rectBuffer: GPUBuffer | null;
   private rectBufferCapacity: number;
   private imageBuffer: GPUBuffer | null;
@@ -331,6 +333,8 @@ class Runtime implements SpwglRuntime {
   private audioContext: AudioContext | null;
   private readonly audioBuffers: Map<number, AudioBuffer>;
   private nextAudioId: number;
+  private readonly rectPipeline: GPURenderPipeline;
+  private readonly rectUnitBuffer: GPUBuffer;
   private readonly pipeline: GPURenderPipeline;
   private readonly imagePipeline: GPURenderPipeline;
   private readonly cubePipeline: GPURenderPipeline;
@@ -366,6 +370,8 @@ class Runtime implements SpwglRuntime {
     this.lines = [];
     this.circles = [];
     this.imageRects = [];
+    this.rectInstanceBuffer = null;
+    this.rectInstanceBufferCapacity = 0;
     this.rectBuffer = null;
     this.rectBufferCapacity = 0;
     this.imageBuffer = null;
@@ -384,7 +390,9 @@ class Runtime implements SpwglRuntime {
     this.audioContext = null;
     this.audioBuffers = new Map();
     this.nextAudioId = 1;
-    this.pipeline = this.createRectPipeline();
+    this.rectPipeline = this.createRectPipeline();
+    this.rectUnitBuffer = this.createRectUnitBuffer();
+    this.pipeline = this.createShapePipeline();
     this.imagePipeline = this.createImagePipeline();
     this.cubePipeline = this.createCubePipeline();
     this.cubeBuffer = this.createCubeBuffer();
@@ -1090,6 +1098,16 @@ class Runtime implements SpwglRuntime {
     }
     const pass = encoder.beginRenderPass(passDescriptor);
 
+    if (this.rects.length > 0) {
+      const instances = this.rectInstanceData();
+      const buffer = this.ensureRectInstanceBuffer(instances.byteLength);
+      this.device.queue.writeBuffer(buffer, 0, instances as unknown as GPUAllowSharedBufferSource);
+      pass.setPipeline(this.rectPipeline);
+      pass.setVertexBuffer(0, this.rectUnitBuffer);
+      pass.setVertexBuffer(1, buffer);
+      pass.draw(6, this.rects.length);
+    }
+
     const vertices = this.shapeVertices();
     if (vertices.length > 0) {
       const buffer = this.ensureRectBuffer(vertices.byteLength);
@@ -1140,6 +1158,71 @@ class Runtime implements SpwglRuntime {
   }
 
   createRectPipeline(): GPURenderPipeline {
+    const shader = this.device.createShaderModule({
+      code: `
+        struct VertexOut {
+          @builtin(position) position: vec4<f32>,
+          @location(0) color: vec4<f32>,
+        };
+
+        @vertex
+        fn vs_main(
+          @location(0) unit_position: vec2<f32>,
+          @location(1) rect: vec4<f32>,
+          @location(2) color: vec4<f32>
+        ) -> VertexOut {
+          let position = vec2<f32>(
+            mix(rect.x, rect.z, unit_position.x),
+            mix(rect.y, rect.w, unit_position.y)
+          );
+          var out: VertexOut;
+          out.position = vec4<f32>(position, 0.0, 1.0);
+          out.color = color;
+          return out;
+        }
+
+        @fragment
+        fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+          return in.color;
+        }
+      `
+    });
+
+    return this.device.createRenderPipeline({
+      layout: "auto",
+      vertex: {
+        module: shader,
+        entryPoint: "vs_main",
+        buffers: [{
+          arrayStride: 8,
+          stepMode: "vertex",
+          attributes: [
+            { shaderLocation: 0, offset: 0, format: "float32x2" }
+          ]
+        }, {
+          arrayStride: 32,
+          stepMode: "instance",
+          attributes: [
+            { shaderLocation: 1, offset: 0, format: "float32x4" },
+            { shaderLocation: 2, offset: 16, format: "float32x4" }
+          ]
+        }]
+      },
+      fragment: {
+        module: shader,
+        entryPoint: "fs_main",
+        targets: [{ format: this.format }]
+      },
+      primitive: { topology: "triangle-list" },
+      depthStencil: {
+        format: "depth24plus",
+        depthWriteEnabled: false,
+        depthCompare: "always"
+      }
+    });
+  }
+
+  createShapePipeline(): GPURenderPipeline {
     const shader = this.device.createShaderModule({
       code: `
         struct VertexOut {
@@ -1396,6 +1479,34 @@ class Runtime implements SpwglRuntime {
     return { buffer, vertexCount: indices.length };
   }
 
+  createRectUnitBuffer(): GPUBuffer {
+    const vertices = new Float32Array([
+      0, 0,
+      1, 0,
+      1, 1,
+      0, 0,
+      1, 1,
+      0, 1
+    ]);
+    const buffer = this.device.createBuffer({
+      size: vertices.byteLength,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+    });
+    this.device.queue.writeBuffer(buffer, 0, vertices as unknown as GPUAllowSharedBufferSource);
+    return buffer;
+  }
+
+  ensureRectInstanceBuffer(byteLength: number): GPUBuffer {
+    if (this.rectInstanceBuffer && this.rectInstanceBufferCapacity >= byteLength) return this.rectInstanceBuffer;
+
+    this.rectInstanceBufferCapacity = Math.max(byteLength, this.rectInstanceBufferCapacity * 2, 4096);
+    this.rectInstanceBuffer = this.device.createBuffer({
+      size: this.rectInstanceBufferCapacity,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+    });
+    return this.rectInstanceBuffer;
+  }
+
   ensureRectBuffer(byteLength: number): GPUBuffer {
     if (this.rectBuffer && this.rectBufferCapacity >= byteLength) return this.rectBuffer;
 
@@ -1420,9 +1531,6 @@ class Runtime implements SpwglRuntime {
 
   shapeVertices(): Float32Array {
     const data: number[] = [];
-    for (const rect of this.rects) {
-      this.pushRectVertices(data, rect.x, rect.y, rect.w, rect.h, rect.color);
-    }
     for (const line of this.lines) {
       this.pushLineVertices(data, line);
     }
@@ -1432,19 +1540,16 @@ class Runtime implements SpwglRuntime {
     return new Float32Array(data);
   }
 
-  pushRectVertices(data: number[], x: number, y: number, w: number, h: number, color: RgbaTuple): void {
-    const x0 = (x / this.width) * 2 - 1;
-    const x1 = ((x + w) / this.width) * 2 - 1;
-    const y0 = 1 - (y / this.height) * 2;
-    const y1 = 1 - ((y + h) / this.height) * 2;
-    data.push(
-      x0, y0, color[0], color[1], color[2], color[3],
-      x1, y0, color[0], color[1], color[2], color[3],
-      x1, y1, color[0], color[1], color[2], color[3],
-      x0, y0, color[0], color[1], color[2], color[3],
-      x1, y1, color[0], color[1], color[2], color[3],
-      x0, y1, color[0], color[1], color[2], color[3]
-    );
+  rectInstanceData(): Float32Array {
+    const data: number[] = [];
+    for (const rect of this.rects) {
+      const x0 = (rect.x / this.width) * 2 - 1;
+      const x1 = ((rect.x + rect.w) / this.width) * 2 - 1;
+      const y0 = 1 - (rect.y / this.height) * 2;
+      const y1 = 1 - ((rect.y + rect.h) / this.height) * 2;
+      data.push(x0, y0, x1, y1, rect.color[0], rect.color[1], rect.color[2], rect.color[3]);
+    }
+    return new Float32Array(data);
   }
 
   pushLineVertices(data: number[], line: LineCommand): void {

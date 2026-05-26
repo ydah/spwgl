@@ -14,8 +14,11 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "const MAX_DT = 0.05;"
       assert_includes runtime, "Math.min((now - previous"
       assert_includes runtime, "MAX_DT"
-      assert_includes runtime, "ensureRectBuffer(vertices.byteLength)"
-      assert_includes runtime, "this.rectBufferCapacity"
+      assert_includes runtime, "ensureRectInstanceBuffer(instances.byteLength)"
+      assert_includes runtime, "this.rectInstanceBufferCapacity"
+      assert_includes runtime, 'stepMode: "instance"'
+      assert_includes runtime, "pass.draw(6, this.rects.length)"
+      assert_includes runtime, "createRectUnitBuffer()"
     end
   end
 
@@ -29,6 +32,7 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "colorValue(color)"
       assert_includes runtime, "pushLineVertices"
       assert_includes runtime, "pushCircleVertices"
+      assert_includes runtime, "rectInstanceData()"
       assert_includes runtime, "shapeVertices()"
       refute_includes runtime, "const minX = Math.min(x1, x2)"
     end
