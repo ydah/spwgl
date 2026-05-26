@@ -130,6 +130,12 @@ module Spwgl
             return { code, manifest, module };
           };
 
+          const wasmEntry = (metadata, suffix, fallback) => {
+            const exports = metadata?.wasm_exports;
+            if (!Array.isArray(exports)) return fallback;
+            return exports.find((name) => name === fallback || name.endsWith(suffix)) || fallback;
+          };
+
           class Runtime {
             constructor(canvas, device, context, format, generatedShaders) {
               this.canvas = canvas;
@@ -869,6 +875,7 @@ module Spwgl
             if (!context) throw new Error("WebGPU canvas context is unavailable");
             const format = navigator.gpu.getPreferredCanvasFormat();
             context.configure({ device, format, alphaMode: "premultiplied" });
+            const buildMetadata = await fetchOptionalJson("./spwgl-build.json");
             const generatedShaders = await loadGeneratedShaders(device);
 
             const runtime = new Runtime(canvas, device, context, format, generatedShaders);
@@ -877,13 +884,15 @@ module Spwgl
             } else if (typeof appModule.default === "function") {
               globalThis.__spwglBridge = { runtime };
               const wasmApp = await appModule.default();
-              if (typeof wasmApp._spwgl_setup === "function" && typeof wasmApp._spwgl_frame === "function") {
-                wasmApp._spwgl_setup();
+              const setupExport = wasmEntry(buildMetadata, "spwgl_setup", "_spwgl_setup");
+              const frameExport = wasmEntry(buildMetadata, "spwgl_frame", "_spwgl_frame");
+              if (typeof wasmApp[setupExport] === "function" && typeof wasmApp[frameExport] === "function") {
+                wasmApp[setupExport]();
                 let previous = performance.now();
                 const tick = (now) => {
                   const dt = Math.min((now - previous) / 1000, MAX_DT);
                   previous = now;
-                  wasmApp._spwgl_frame(dt);
+                  wasmApp[frameExport](dt);
                   requestAnimationFrame(tick);
                 };
                 requestAnimationFrame(tick);

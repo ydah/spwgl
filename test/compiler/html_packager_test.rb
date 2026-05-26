@@ -70,6 +70,10 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "Shader compilation diagnostics"
       assert_includes runtime, "showOverlay(runtimeOverlay"
       assert_includes runtime, "globalThis.__spwglBridge = { runtime }"
+      assert_includes runtime, 'fetchOptionalJson("./spwgl-build.json")'
+      assert_includes runtime, 'wasmEntry(buildMetadata, "spwgl_setup", "_spwgl_setup")'
+      assert_includes runtime, "wasmApp[setupExport]()"
+      assert_includes runtime, "wasmApp[frameExport](dt)"
       refute_includes runtime, "__spwglRuntime"
     end
   end
