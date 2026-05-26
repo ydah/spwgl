@@ -10,8 +10,11 @@ module Spwgl
     GraphicsLine = Struct.new(:x1, :y1, :x2, :y2, :width, :color, keyword_init: true)
     GraphicsMaterial = Struct.new(:vertex, :fragment, :fragment_raw, :uniforms, :line, :column, :source_path, keyword_init: true)
     GraphicsMesh = Struct.new(:kind, :positions, :indices, :normals, :uvs, :line, :column, :source_path, keyword_init: true)
+    GraphicsState = Struct.new(:name, :initial, keyword_init: true)
+    GraphicsExpression = Struct.new(:js, :c, keyword_init: true)
+    GraphicsUpdate = Struct.new(:name, :expression, keyword_init: true)
     GraphicsDiagnostic = Struct.new(:message, :line, :column, :source_path, keyword_init: true)
-    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :meshes, :kind, :diagnostics, keyword_init: true)
+    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :meshes, :states, :updates, :kind, :diagnostics, keyword_init: true)
 
     class GraphicsAppCompiler
       class NotGraphicsApp < StandardError; end
@@ -50,16 +53,21 @@ module Spwgl
         validate_canvas_commands(app_class)
         materials = material_bindings(app_class)
         meshes = mesh_bindings(app_class)
+        states = setup_states(app_class)
+        state_names = states.map(&:name)
+        updates = update_assignments(app_class, state_names)
         GraphicsPlan.new(
           title: run_title(run_call) || File.basename(input_path),
           width: run_integer(run_call, :width) || 800,
           height: run_integer(run_call, :height) || 600,
           clear: draw_clear(app_class) || DEFAULT_CLEAR,
-          rects: draw_commands(app_class, :draw_rect),
-          circles: draw_commands(app_class, :draw_circle),
-          lines: draw_commands(app_class, :draw_line),
+          rects: draw_commands(app_class, :draw_rect, state_names),
+          circles: draw_commands(app_class, :draw_circle, state_names),
+          lines: draw_commands(app_class, :draw_line, state_names),
           materials: materials,
           meshes: meshes,
+          states: states,
+          updates: updates,
           kind: run_kind(run_call) || app_kind(app_class, input_path, materials, meshes),
           diagnostics: @diagnostics
         )
@@ -138,38 +146,38 @@ module Spwgl
         value
       end
 
-      def draw_commands(app_class, name)
+      def draw_commands(app_class, name, state_names)
         draw = find_method(app_class, :draw)
         return [] unless draw&.body
 
         nodes = []
-        locals = draw_locals(draw)
+        locals = draw_locals(draw, state_names)
         walk(draw.body) do |node|
           next unless node.is_a?(Prism::CallNode)
           next unless node.name == name
           next unless const_path(node.receiver) == "Canvas2D"
 
-          command = command_from_call(node, locals)
+          command = command_from_call(node, locals, state_names)
           add_diagnostic(node, "unsupported Canvas2D.#{name} arguments") unless command
           nodes << command
         end
         nodes.compact
       end
 
-      def command_from_call(node, locals)
-        return rect_from_call(node, locals) if node.name == :draw_rect
-        return circle_from_call(node, locals) if node.name == :draw_circle
-        return line_from_call(node, locals) if node.name == :draw_line
+      def command_from_call(node, locals, state_names)
+        return rect_from_call(node, locals, state_names) if node.name == :draw_rect
+        return circle_from_call(node, locals, state_names) if node.name == :draw_circle
+        return line_from_call(node, locals, state_names) if node.name == :draw_line
 
         nil
       end
 
-      def rect_from_call(node, locals)
+      def rect_from_call(node, locals, state_names)
         args = argument_nodes(node)
         positional = args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }
         return nil unless positional.length == 4
 
-        numeric = positional.map { |arg| numeric_value(arg, locals) }
+        numeric = positional.map { |arg| numeric_or_state_expression(arg, locals, state_names: state_names) }
         return nil unless numeric.all?
 
         GraphicsRect.new(
@@ -181,12 +189,12 @@ module Spwgl
         )
       end
 
-      def circle_from_call(node, locals)
+      def circle_from_call(node, locals, state_names)
         args = argument_nodes(node)
         positional = args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }
         return nil unless positional.length == 3
 
-        numeric = positional.map { |arg| numeric_value(arg, locals) }
+        numeric = positional.map { |arg| numeric_or_state_expression(arg, locals, state_names: state_names) }
         return nil unless numeric.all?
 
         GraphicsCircle.new(
@@ -197,13 +205,13 @@ module Spwgl
         )
       end
 
-      def line_from_call(node, locals)
+      def line_from_call(node, locals, state_names)
         args = argument_nodes(node)
         positional = args.reject { |arg| arg.is_a?(Prism::KeywordHashNode) }
         return nil unless positional.length == 2
 
-        start = vec2_value(positional[0], locals)
-        finish = vec2_value(positional[1], locals)
+        start = vec2_value(positional[0], locals, state_names: state_names)
+        finish = vec2_value(positional[1], locals, state_names: state_names)
         return nil unless start && finish
 
         GraphicsLine.new(
@@ -211,7 +219,7 @@ module Spwgl
           y1: start[1],
           x2: finish[0],
           y2: finish[1],
-          width: numeric_value(keyword_value_from_args(args, :width), locals) || 1.0,
+          width: numeric_or_state_expression(keyword_value_from_args(args, :width), locals, state_names: state_names) || 1.0,
           color: command_color(node, args, locals)
         )
       end
@@ -242,6 +250,99 @@ module Spwgl
         return "cube" if has_mesh
 
         nil
+      end
+
+      def setup_states(app_class)
+        setup = find_method(app_class, :setup)
+        return [] unless setup&.body
+
+        locals = {}
+        states = {}
+        statement_nodes(setup.body).each do |node|
+          if node.is_a?(Prism::LocalVariableWriteNode)
+            value = numeric_value(node.value, locals)
+            locals[node.name.to_sym] = value if value.is_a?(Numeric)
+          elsif node.is_a?(Prism::InstanceVariableWriteNode)
+            value = numeric_value(node.value, locals)
+            next unless value.is_a?(Numeric)
+
+            states[state_variable_name(node.name)] = GraphicsState.new(
+              name: state_variable_name(node.name),
+              initial: value
+            )
+          end
+        end
+        states.values
+      end
+
+      def update_assignments(app_class, state_names)
+        update = find_method(app_class, :update)
+        return [] unless update&.body
+
+        dt_name = update_dt_name(update)
+        locals = {}
+        updates = []
+        statement_nodes(update.body).each do |node|
+          case node
+          when Prism::LocalVariableWriteNode
+            value = numeric_or_state_expression(node.value, locals, state_names: state_names, dt_name: dt_name)
+            add_diagnostic(node, "unsupported update local expression") unless value
+            locals[node.name.to_sym] = value if value
+          when Prism::InstanceVariableWriteNode
+            update = update_from_assignment(node, node.value, locals, state_names, dt_name)
+            updates << update if update
+          when Prism::InstanceVariableOperatorWriteNode
+            update = update_from_operator_assignment(node, locals, state_names, dt_name)
+            updates << update if update
+          end
+        end
+        updates
+      end
+
+      def update_from_assignment(node, value_node, locals, state_names, dt_name)
+        name = state_variable_name(node.name)
+        return nil unless validate_update_state(node, name, state_names)
+
+        value = numeric_or_state_expression(value_node, locals, state_names: state_names, dt_name: dt_name)
+        unless value
+          add_diagnostic(node, "unsupported update expression")
+          return nil
+        end
+
+        GraphicsUpdate.new(name: name, expression: ensure_graphics_expression(value))
+      end
+
+      def update_from_operator_assignment(node, locals, state_names, dt_name)
+        name = state_variable_name(node.name)
+        return nil unless validate_update_state(node, name, state_names)
+        return nil unless %i[+ - * /].include?(node.binary_operator)
+
+        current = state_expression(name)
+        value = numeric_or_state_expression(node.value, locals, state_names: state_names, dt_name: dt_name)
+        unless value
+          add_diagnostic(node, "unsupported update expression")
+          return nil
+        end
+
+        expression = combine_numeric_expression(current, node.binary_operator, value)
+        return nil unless expression
+
+        GraphicsUpdate.new(name: name, expression: ensure_graphics_expression(expression))
+      end
+
+      def validate_update_state(node, name, state_names)
+        return true if state_names.include?(name)
+
+        add_diagnostic(node, "update state @#{name} must be initialized in setup")
+        false
+      end
+
+      def update_dt_name(update)
+        update.parameters&.requireds&.first&.name&.to_sym || :dt
+      end
+
+      def state_variable_name(name)
+        name.to_s.delete_prefix("@")
       end
 
       def mesh_bindings(app_class)
@@ -501,12 +602,14 @@ module Spwgl
         values.all? ? values : nil
       end
 
-      def draw_locals(draw)
+      def draw_locals(draw, state_names = [])
         locals = {}
         statement_nodes(draw.body).each do |node|
           next unless node.is_a?(Prism::LocalVariableWriteNode)
 
-          value = static_value(node.value, locals)
+          value = static_value(node.value, locals) ||
+                  vec2_value(node.value, locals, state_names: state_names) ||
+                  numeric_or_state_expression(node.value, locals, state_names: state_names)
           locals[node.name.to_sym] = value if value
         end
         locals
@@ -586,7 +689,81 @@ module Spwgl
         end
       end
 
-      def vec2_value(node, locals)
+      def numeric_or_state_expression(node, locals, state_names: [], dt_name: nil)
+        case node
+        when Prism::IntegerNode, Prism::FloatNode
+          node.value
+        when Prism::LocalVariableReadNode
+          return dt_expression if dt_name && node.name.to_sym == dt_name
+
+          value = locals[node.name.to_sym]
+          value if value.is_a?(Numeric) || value.is_a?(GraphicsExpression)
+        when Prism::InstanceVariableReadNode
+          name = state_variable_name(node.name)
+          state_expression(name) if state_names.include?(name)
+        when Prism::CallNode
+          dynamic_numeric_expression(node, locals, state_names, dt_name)
+        else
+          nil
+        end
+      end
+
+      def dynamic_numeric_expression(node, locals, state_names, dt_name)
+        return nil unless %i[+ - * /].include?(node.name)
+
+        left = numeric_or_state_expression(node.receiver, locals, state_names: state_names, dt_name: dt_name)
+        right = numeric_or_state_expression(argument_nodes(node).first, locals, state_names: state_names, dt_name: dt_name)
+        return nil unless left && right
+
+        combine_numeric_expression(left, node.name, right)
+      end
+
+      def combine_numeric_expression(left, operator, right)
+        if left.is_a?(Numeric) && right.is_a?(Numeric)
+          return nil if operator == :/ && right.zero?
+
+          return case operator
+                 when :+ then left + right
+                 when :- then left - right
+                 when :* then left * right
+                 when :/ then left / right
+                 end
+        end
+
+        js_operator = operator.to_s
+        GraphicsExpression.new(
+          js: "(#{expression_js(left)} #{js_operator} #{expression_js(right)})",
+          c: "(#{expression_c(left)} #{js_operator} #{expression_c(right)})"
+        )
+      end
+
+      def ensure_graphics_expression(value)
+        return value if value.is_a?(GraphicsExpression)
+
+        GraphicsExpression.new(js: number_literal(value), c: number_literal(value))
+      end
+
+      def expression_js(value)
+        value.is_a?(GraphicsExpression) ? value.js : number_literal(value)
+      end
+
+      def expression_c(value)
+        value.is_a?(GraphicsExpression) ? value.c : number_literal(value)
+      end
+
+      def state_expression(name)
+        GraphicsExpression.new(js: "state.#{name}", c: "spwgl_state_#{name}")
+      end
+
+      def dt_expression
+        GraphicsExpression.new(js: "dt", c: "dt")
+      end
+
+      def number_literal(value)
+        value.to_s
+      end
+
+      def vec2_value(node, locals, state_names: [])
         if node.is_a?(Prism::LocalVariableReadNode)
           value = locals[node.name.to_sym]
           return value if value.is_a?(Array) && value.length == 2
@@ -598,7 +775,7 @@ module Spwgl
         args = argument_nodes(node)
         return nil unless args.length == 2
 
-        values = args.map { |arg| numeric_value(arg, locals) }
+        values = args.map { |arg| numeric_or_state_expression(arg, locals, state_names: state_names) }
         values.all? ? values : nil
       end
 

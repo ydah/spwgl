@@ -432,6 +432,54 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_empty plan.diagnostics
   end
 
+  def test_extracts_state_updates_and_dynamic_draw_expressions
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def setup
+          @x = 10
+          @speed = 20.5
+        end
+
+        def update(dt)
+          dx = @speed * dt
+          @x += dx
+        end
+
+        def draw
+          Canvas2D.draw_rect(@x, 20, @x + 5, 10, color: Color.blue)
+          Canvas2D.draw_line(Vec2.new(@x, 0), Vec2.new(@x + 10, 10), width: @speed)
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_equal [["x", 10], ["speed", 20.5]], plan.states.map { |state| [state.name, state.initial] }
+    assert_equal [["x", "(state.x + (state.speed * dt))"]], plan.updates.map { |update| [update.name, update.expression.js] }
+    assert_equal "state.x", plan.rects.first.x.js
+    assert_equal "(state.x + 5)", plan.rects.first.w.js
+    assert_equal "state.x", plan.lines.first.x1.js
+    assert_equal "(state.x + 10)", plan.lines.first.x2.js
+    assert_equal "state.speed", plan.lines.first.width.js
+    assert_empty plan.diagnostics
+  end
+
+  def test_reports_update_state_without_setup_initial_value
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def update(dt)
+          @x += dt
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_empty plan.states
+    assert_empty plan.updates
+    assert_includes plan.diagnostics.map(&:message), "update state @x must be initialized in setup"
+  end
+
   def test_extracts_rgba_draw_colors
     plan = compile(<<~RUBY)
       class Demo < Spwgl::App

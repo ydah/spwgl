@@ -113,6 +113,39 @@ class WasmBackendTest < Minitest::Test
     end
   end
 
+  def test_graphics_js_fallback_updates_compiled_state
+    Dir.mktmpdir do |dir|
+      input = File.join(dir, "app.rb")
+      dist = File.join(dir, "dist")
+      File.write(input, <<~RUBY)
+        class Demo < Spwgl::App
+          def setup
+            @x = 10
+            @speed = 30
+          end
+
+          def update(dt)
+            @x += @speed * dt
+          end
+
+          def draw
+            Canvas2D.draw_rect(@x, 2, 3, 4, color: Color.blue)
+          end
+        end
+
+        Spwgl.run(Demo)
+      RUBY
+
+      NoToolchainBackend.new(root: dir).build(input, dist)
+      app_js = File.read(File.join(dist, "app.js"))
+
+      assert_includes app_js, 'const initialState = {"x":10,"speed":30};'
+      assert_includes app_js, "Object.assign(state, initialState);"
+      assert_includes app_js, "state.x = (state.x + (state.speed * dt));"
+      assert_includes app_js, "runtime.drawRect(state.x, 2, 3, 4"
+    end
+  end
+
   def test_graphics_js_fallback_exports_material_config
     Dir.mktmpdir do |dir|
       input = File.join(dir, "app.rb")
@@ -230,6 +263,39 @@ class WasmBackendTest < Minitest::Test
       assert_includes c_source, "globalThis.__spwglBridge && globalThis.__spwglBridge.runtime"
       refute_includes c_source, "__spwglRuntime"
       refute_includes c_source, "if (kind === 3)"
+    end
+  end
+
+  def test_graphics_c_updates_compiled_state
+    Dir.mktmpdir do |dir|
+      input = File.join(dir, "app.rb")
+      File.write(input, <<~RUBY)
+        class Demo < Spwgl::App
+          def setup
+            @x = 10
+            @speed = 30
+          end
+
+          def update(dt)
+            @x += @speed * dt
+          end
+
+          def draw
+            Canvas2D.draw_rect(@x, 2, 3, 4, color: Color.blue)
+          end
+        end
+
+        Spwgl.run(Demo)
+      RUBY
+
+      metadata = Spwgl::Codegen::GraphicsAppCompiler.compile(input)
+      c_source = NoToolchainBackend.new(root: dir).send(:graphics_c, metadata)
+
+      assert_includes c_source, "static double spwgl_state_x = 10;"
+      assert_includes c_source, "static double spwgl_state_speed = 30;"
+      assert_includes c_source, "spwgl_state_x = (spwgl_state_x + (spwgl_state_speed * dt));"
+      assert_includes c_source, "spwgl_update(dt);"
+      assert_includes c_source, "spwgl_draw_rect(spwgl_state_x, 2, 3, 4"
     end
   end
 end
