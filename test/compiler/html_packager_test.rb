@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 require "tmpdir"
+require "open3"
 require_relative "../test_helper"
 require "bundler/html_packager"
 
@@ -79,6 +80,17 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "async loadAudio(url)"
       assert_includes runtime, "playAudio(id, loop = false, volume = 1.0)"
       assert_includes runtime, "decodeAudioData(data)"
+    end
+  end
+
+  def test_embedded_runtime_is_valid_javascript
+    Dir.mktmpdir do |dir|
+      Spwgl::Bundler::HTMLPackager.new(root: dir).package(dist_dir: dir, title: "Test")
+      runtime_path = File.join(dir, "spwgl-rt.js")
+
+      _stdout, stderr, status = Open3.capture3("node", "--check", runtime_path)
+
+      assert status.success?, stderr
     end
   end
 end
