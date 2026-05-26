@@ -238,6 +238,27 @@ class SSLValidatorTest < Minitest::Test
     assert_includes messages, "shader method adjust called with multiple signatures"
   end
 
+  def test_operators_reject_extra_arguments
+    shader = extract_shader(<<~RUBY)
+      class BadFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          base = 1.0
+          sum = base.+(2.0, 3.0)
+          lit = base.>(0.0, -1.0)
+          pow = base.**(2.0, 3.0)
+          color = Color.rgba(sum, 0.0, 0.0, 1.0)
+        end
+      end
+    RUBY
+
+    messages = Spwgl::Analyzer::TypeInference.infer_shader(shader).errors.map(&:message)
+    assert_includes messages, "operator + expects one argument"
+    assert_includes messages, "operator > expects one argument"
+    assert_includes messages, "operator ** expects one argument"
+  end
+
   def test_allows_color_hex_literals
     shader = extract_shader(<<~RUBY)
       class GoodFS < Spwgl::FragmentShader

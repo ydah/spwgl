@@ -114,8 +114,11 @@ module Spwgl
         return infer_builtin_function(node) if node.receiver.nil? && builtin_function?(node.name)
 
         if arithmetic_operator?(node.name)
+          args = node.arguments&.arguments || []
+          return unknown(node, "operator #{node.name} expects one argument") unless args.length == 1
+
           left = infer_expression(node.receiver)
-          right = infer_expression(node.arguments&.arguments&.first)
+          right = infer_expression(args.first)
           return Builtins.operator_result(left, node.name, right) || unknown(node, "unsupported operator #{left} #{node.name} #{right}")
         end
 
@@ -217,8 +220,11 @@ module Spwgl
       end
 
       def infer_power(node)
+        args = node.arguments&.arguments || []
+        return unknown(node, "operator ** expects one argument") unless args.length == 1
+
         left = infer_expression(node.receiver)
-        right = infer_expression(node.arguments&.arguments&.first)
+        right = infer_expression(args.first)
         return "Float" if compatible?("Float", left) && compatible?("Float", right)
 
         unknown(node, "unsupported operator #{left} ** #{right}")
@@ -232,8 +238,11 @@ module Spwgl
       end
 
       def infer_comparison(node)
+        args = node.arguments&.arguments || []
+        return unknown(node, "operator #{node.name} expects one argument") unless args.length == 1
+
         left = infer_expression(node.receiver)
-        right = infer_expression(node.arguments&.arguments&.first)
+        right = infer_expression(args.first)
         return "Bool" if comparable?(left, right)
 
         unknown(node, "unsupported comparison #{left} #{node.name} #{right}")
