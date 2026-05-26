@@ -303,7 +303,8 @@ module Spwgl
           {
             vertex: material.vertex,
             fragment: material.fragment,
-            fragment_raw: material.fragment_raw
+            fragment_raw: material.fragment_raw,
+            uniforms: material.uniforms.empty? ? nil : material.uniforms
           }.compact
         end
       end

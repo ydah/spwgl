@@ -7,7 +7,7 @@ module Spwgl
     GraphicsRect = Struct.new(:x, :y, :w, :h, :color, keyword_init: true)
     GraphicsCircle = Struct.new(:x, :y, :radius, :color, keyword_init: true)
     GraphicsLine = Struct.new(:x1, :y1, :x2, :y2, :width, :color, keyword_init: true)
-    GraphicsMaterial = Struct.new(:vertex, :fragment, :fragment_raw, :line, :column, :source_path, keyword_init: true)
+    GraphicsMaterial = Struct.new(:vertex, :fragment, :fragment_raw, :uniforms, :line, :column, :source_path, keyword_init: true)
     GraphicsDiagnostic = Struct.new(:message, :line, :column, :source_path, keyword_init: true)
     GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :kind, :diagnostics, keyword_init: true)
 
@@ -258,16 +258,55 @@ module Spwgl
         return [] unless setup&.body
 
         materials = []
+        material_variables = {}
+        locals = {}
+        seen_constructors = {}
+        statement_nodes(setup.body).each do |node|
+          if material_assignment?(node)
+            material = material_from_call(node.value)
+            materials << material
+            material_variables[node.name.to_sym] = material
+            seen_constructors[node.value.object_id] = true
+          elsif node.is_a?(Prism::LocalVariableWriteNode)
+            value = static_value(node.value, locals) || string_value(node.value)
+            locals[node.name.to_sym] = value unless value.nil?
+          elsif node.is_a?(Prism::CallNode) && node.name == :[]=
+            assign_material_uniform(node, material_variables, locals)
+          end
+        end
         walk(setup.body) do |node|
           next unless material_constructor?(node)
+          next if seen_constructors[node.object_id]
 
           materials << material_from_call(node)
         end
         materials
       end
 
+      def material_assignment?(node)
+        (node.is_a?(Prism::LocalVariableWriteNode) || node.is_a?(Prism::InstanceVariableWriteNode)) && material_constructor?(node.value)
+      end
+
       def material_constructor?(node)
         node.is_a?(Prism::CallNode) && node.name == :new && const_path(node.receiver) == "Material"
+      end
+
+      def assign_material_uniform(node, material_variables, locals)
+        material = material_variables[node.receiver&.name&.to_sym]
+        return unless material
+
+        name_node, value_node = argument_nodes(node)
+        unless name_node.is_a?(Prism::SymbolNode)
+          add_diagnostic(node, "unsupported Material uniform name")
+          return
+        end
+
+        value = static_value(value_node, locals) || string_value(value_node)
+        if value.nil?
+          add_diagnostic(node, "unsupported Material uniform value")
+          return
+        end
+        material.uniforms[name_node.unescaped.to_sym] = value
       end
 
       def material_from_call(node)
@@ -277,6 +316,7 @@ module Spwgl
           vertex: constant_name(keyword_value_from_args(args, :vertex)),
           fragment: constant_name(keyword_value_from_args(args, :fragment)),
           fragment_raw: string_value(keyword_value_from_args(args, :fragment_raw)),
+          uniforms: {},
           line: location.start_line,
           column: location.start_column,
           source_path: @node_source_paths[node.object_id]

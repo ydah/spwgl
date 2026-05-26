@@ -114,6 +114,7 @@ class WasmBackendTest < Minitest::Test
           def setup
             @cube = Mesh.cube
             @material = Material.new(vertex: PhongVS, fragment: PhongFS)
+            @material[:time] = 1.0
           end
         end
 
@@ -123,7 +124,7 @@ class WasmBackendTest < Minitest::Test
       NoToolchainBackend.new(root: dir).build(input, dist)
       app_js = File.read(File.join(dist, "app.js"))
 
-      assert_includes app_js, '"materials":[{"vertex":"PhongVS","fragment":"PhongFS"}]'
+      assert_includes app_js, '"materials":[{"vertex":"PhongVS","fragment":"PhongFS","uniforms":{"time":1.0}}]'
     end
   end
 

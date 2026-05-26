@@ -40,6 +40,9 @@ class GraphicsAppCompilerTest < Minitest::Test
         def setup
           @cube = Mesh.cube
           @material = Material.new(vertex: PhongVS, fragment: PhongFS)
+          tint = Color.rgb(0.2, 0.4, 0.6)
+          @material[:time] = 1.0
+          @material[:tint] = tint
         end
       end
 
@@ -51,6 +54,8 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_equal "PhongVS", plan.materials.first.vertex
     assert_equal "PhongFS", plan.materials.first.fragment
     assert_nil plan.materials.first.fragment_raw
+    assert_equal 1.0, plan.materials.first.uniforms.fetch(:time)
+    assert_equal [0.2, 0.4, 0.6, 1.0], plan.materials.first.uniforms.fetch(:tint)
     assert_match %r{/app\.rb\z}, plan.materials.first.source_path
   end
 
@@ -67,6 +72,22 @@ class GraphicsAppCompilerTest < Minitest::Test
 
     assert_equal "RawVS", plan.materials.first.vertex
     assert_equal "fn fs_main() {}", plan.materials.first.fragment_raw
+  end
+
+  def test_reports_unsupported_material_uniforms
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def setup
+          @material = Material.new(vertex: PhongVS, fragment: PhongFS)
+          @material[name] = dynamic
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_empty plan.materials.first.uniforms
+    assert_includes plan.diagnostics.map(&:message), "unsupported Material uniform name"
   end
 
   def test_finds_app_class_in_required_file
