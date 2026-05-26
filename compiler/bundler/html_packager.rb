@@ -148,6 +148,7 @@ module Spwgl
               this.materials = [];
               this.meshes = [];
               this.materialResources = new Map();
+              this.materialTextureResources = new Map();
               this.depthTexture = null;
               this.depthView = null;
               this.clearColor = [0, 0, 0, 1];
@@ -245,8 +246,15 @@ module Spwgl
               return bindings.filter((binding) => binding.kind === "uniform_buffer");
             }
 
+            materialTextureBindings(shader) {
+              const bindings = shader?.uniforms;
+              if (!Array.isArray(bindings)) return [];
+              return bindings.filter((binding) => binding.kind === "texture");
+            }
+
             prepareMaterialResources() {
               this.materialResources.clear();
+              this.materialTextureResources.clear();
               this.materials.forEach((material, materialIndex) => {
                 const shaders = this.materialShaders(material);
                 for (const [stage, shader] of Object.entries(shaders)) {
@@ -260,8 +268,56 @@ module Spwgl
                       dirty: false
                     });
                   }
+                  for (const binding of this.materialTextureBindings(shader)) {
+                    const resource = this.createMaterialTextureResource(material, binding);
+                    this.materialTextureResources.set(`${materialIndex}:${stage}:${binding.binding}`, resource);
+                    this.loadMaterialTexture(resource).catch((error) => {
+                      showOverlay(runtimeOverlay, error.message || String(error));
+                    });
+                  }
                 }
               });
+            }
+
+            createMaterialTextureResource(material, binding) {
+              return {
+                binding,
+                url: this.materialUniformValue(material, binding.name),
+                texture: this.createPlaceholderTexture(),
+                sampler: this.device.createSampler({ magFilter: "linear", minFilter: "linear" }),
+                dirty: true
+              };
+            }
+
+            createPlaceholderTexture() {
+              const texture = this.device.createTexture({
+                size: [1, 1],
+                format: "rgba8unorm",
+                usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+              });
+              this.device.queue.writeTexture(
+                { texture },
+                new Uint8Array([255, 255, 255, 255]),
+                { bytesPerRow: 4 },
+                [1, 1]
+              );
+              return texture;
+            }
+
+            async loadMaterialTexture(resource) {
+              if (typeof resource.url !== "string" || resource.url.length === 0) return;
+
+              const response = await fetch(resource.url);
+              if (!response.ok) throw new Error(`failed to load texture ${resource.url}: ${response.status}`);
+              const image = await createImageBitmap(await response.blob());
+              const texture = this.device.createTexture({
+                size: [image.width, image.height],
+                format: "rgba8unorm",
+                usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+              });
+              this.device.queue.copyExternalImageToTexture({ source: image }, { texture }, [image.width, image.height]);
+              resource.texture = texture;
+              resource.dirty = false;
             }
 
             createMaterialUniformBuffer(material, binding) {
