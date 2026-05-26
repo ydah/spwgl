@@ -370,12 +370,6 @@ module Spwgl
         nil
       end
 
-      def graphics_app?(input_path)
-        !graphics_metadata(input_path).nil?
-      rescue Frontend::Parser::ParseError, GraphicsAppCompiler::NotGraphicsApp
-        false
-      end
-
       def emcc_path
         @emcc_path ||= begin
           path = `command -v emcc`.strip
