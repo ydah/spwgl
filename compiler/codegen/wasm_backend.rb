@@ -307,6 +307,7 @@ module Spwgl
       end
 
       def kind_macro(kind)
+        KIND_IDS.fetch(kind)
         "SPWGL_KIND_#{kind.upcase}"
       end
 

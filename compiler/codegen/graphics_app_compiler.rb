@@ -22,6 +22,7 @@ module Spwgl
         black: [0.0, 0.0, 0.0, 1.0]
       }.freeze
       CANVAS_COMMANDS = %i[draw_rect draw_circle draw_line].freeze
+      KINDS = %w[quad cube phong pong sprites particles post voxels].freeze
 
       def self.compile(input_path)
         new.compile(input_path)
@@ -84,7 +85,12 @@ module Spwgl
       end
 
       def run_kind(run_call)
-        run_string(run_call, :kind)
+        value = run_string(run_call, :kind)
+        return nil unless value
+        return value if KINDS.include?(value)
+
+        add_diagnostic(keyword_value(run_call, :kind), "Spwgl.run kind must be one of #{KINDS.join(', ')}")
+        nil
       end
 
       def run_string(run_call, key)

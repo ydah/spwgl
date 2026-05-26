@@ -121,6 +121,18 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_equal "sprites", plan.kind
   end
 
+  def test_reports_unknown_run_kind_and_uses_fallback
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+      end
+
+      Spwgl.run(Demo, kind: "unknown")
+    RUBY
+
+    assert_equal "quad", plan.kind
+    assert_includes plan.diagnostics.map(&:message), "Spwgl.run kind must be one of quad, cube, phong, pong, sprites, particles, post, voxels"
+  end
+
   def test_reports_unsupported_draw_command_arguments
     plan = compile(<<~RUBY)
       class Demo < Spwgl::App
