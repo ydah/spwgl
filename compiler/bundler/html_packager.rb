@@ -150,6 +150,7 @@ module Spwgl
               this.materialResources = new Map();
               this.materialTextureResources = new Map();
               this.materialPipelines = new Map();
+              this.materialBindGroups = new Map();
               this.depthTexture = null;
               this.depthView = null;
               this.clearColor = [0, 0, 0, 1];
@@ -271,7 +272,7 @@ module Spwgl
                     });
                   }
                   for (const binding of this.materialTextureBindings(shader)) {
-                    const resource = this.createMaterialTextureResource(material, binding);
+                    const resource = this.createMaterialTextureResource(material, binding, materialIndex);
                     this.materialTextureResources.set(`${materialIndex}:${stage}:${binding.binding}`, resource);
                     this.loadMaterialTexture(resource).catch((error) => {
                       showOverlay(runtimeOverlay, error.message || String(error));
@@ -283,19 +284,23 @@ module Spwgl
 
             prepareMaterialPipelines() {
               this.materialPipelines.clear();
+              this.materialBindGroups.clear();
               this.materials.forEach((material, materialIndex) => {
-                const pipeline = this.createMaterialPipeline(material);
-                if (pipeline) this.materialPipelines.set(materialIndex, pipeline);
+                const pipeline = this.createMaterialPipeline(material, materialIndex);
+                if (!pipeline) return;
+
+                this.materialPipelines.set(materialIndex, pipeline);
+                this.rebuildMaterialBindGroup(materialIndex);
               });
             }
 
-            createMaterialPipeline(material) {
+            createMaterialPipeline(material, materialIndex) {
               if (!this.generatedShaders.module) return null;
 
               const shaders = this.materialShaders(material);
               if (!shaders.vertex || !shaders.fragment) return null;
-              if (!this.materialShaderBindingsSupported(shaders)) return null;
               if (!this.cubeVertexLayoutSupports(shaders.vertex)) return null;
+              if (!this.materialBindGroupEntries(materialIndex, shaders)) return null;
 
               try {
                 return this.device.createRenderPipeline({
@@ -323,13 +328,6 @@ module Spwgl
               }
             }
 
-            materialShaderBindingsSupported(shaders) {
-              return this.materialUniformBindings(shaders.vertex).length === 0 &&
-                this.materialUniformBindings(shaders.fragment).length === 0 &&
-                this.materialTextureBindings(shaders.vertex).length === 0 &&
-                this.materialTextureBindings(shaders.fragment).length === 0;
-            }
-
             cubeVertexLayoutSupports(vertexShader) {
               const inputs = Array.isArray(vertexShader.inputs) ? vertexShader.inputs : [];
               if (inputs.length === 0) return false;
@@ -341,9 +339,73 @@ module Spwgl
               });
             }
 
-            createMaterialTextureResource(material, binding) {
+            rebuildMaterialBindGroup(materialIndex) {
+              const pipeline = this.materialPipelines.get(materialIndex);
+              const material = this.materials[materialIndex];
+              if (!pipeline || !material) return;
+
+              const entries = this.materialBindGroupEntries(materialIndex, this.materialShaders(material));
+              if (!entries || entries.length === 0) {
+                this.materialBindGroups.delete(materialIndex);
+                return;
+              }
+
+              this.materialBindGroups.set(materialIndex, this.device.createBindGroup({
+                layout: pipeline.getBindGroupLayout(1),
+                entries
+              }));
+            }
+
+            materialBindGroupEntries(materialIndex, shaders) {
+              const entriesByBinding = new Map();
+              for (const [stage, shader] of Object.entries(shaders)) {
+                for (const binding of this.materialUniformBindings(shader)) {
+                  const resource = this.materialResources.get(`${materialIndex}:${stage}:${binding.binding}`);
+                  if (!resource) return null;
+                  if (!this.addMaterialBindGroupEntry(entriesByBinding, {
+                    binding: binding.binding,
+                    resource: { buffer: resource.buffer }
+                  })) return null;
+                }
+                for (const binding of this.materialTextureBindings(shader)) {
+                  const resource = this.materialTextureResources.get(`${materialIndex}:${stage}:${binding.binding}`);
+                  if (!resource) return null;
+                  if (!this.addMaterialBindGroupEntry(entriesByBinding, {
+                    binding: binding.binding,
+                    resource: resource.texture.createView()
+                  })) return null;
+
+                  const samplerBinding = this.materialSamplerBinding(shader, binding);
+                  if (!samplerBinding) return null;
+                  if (!this.addMaterialBindGroupEntry(entriesByBinding, {
+                    binding: samplerBinding.binding,
+                    resource: resource.sampler
+                  })) return null;
+                }
+              }
+              return Array.from(entriesByBinding.values());
+            }
+
+            addMaterialBindGroupEntry(entriesByBinding, entry) {
+              if (entriesByBinding.has(entry.binding)) return false;
+
+              entriesByBinding.set(entry.binding, entry);
+              return true;
+            }
+
+            materialSamplerBinding(shader, textureBinding) {
+              const bindings = shader?.uniforms;
+              if (!Array.isArray(bindings)) return null;
+
+              return bindings.find((binding) =>
+                binding.kind === "sampler" && binding.name === `${textureBinding.name}_sampler`
+              ) || null;
+            }
+
+            createMaterialTextureResource(material, binding, materialIndex) {
               return {
                 binding,
+                materialIndex,
                 url: this.materialUniformValue(material, binding.name),
                 texture: this.createPlaceholderTexture(),
                 sampler: this.device.createSampler({ magFilter: "linear", minFilter: "linear" }),
@@ -380,6 +442,7 @@ module Spwgl
               this.device.queue.copyExternalImageToTexture({ source: image }, { texture }, [image.width, image.height]);
               resource.texture = texture;
               resource.dirty = false;
+              this.rebuildMaterialBindGroup(resource.materialIndex);
             }
 
             createMaterialUniformBuffer(material, binding) {
@@ -773,6 +836,8 @@ module Spwgl
                 const materialPipeline = this.materialPipelines.get(0);
                 if (materialPipeline) {
                   pass.setPipeline(materialPipeline);
+                  const materialBindGroup = this.materialBindGroups.get(0);
+                  if (materialBindGroup) pass.setBindGroup(1, materialBindGroup);
                 } else {
                   this.device.queue.writeBuffer(
                     this.cubeUniformBuffer,

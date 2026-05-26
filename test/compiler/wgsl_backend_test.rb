@@ -73,8 +73,8 @@ class WGSLBackendTest < Minitest::Test
       end
     RUBY
 
-    assert_includes wgsl, "var tex: texture_2d<f32>"
-    assert_includes wgsl, "var tex_sampler: sampler"
+    assert_includes wgsl, "@group(1) @binding(16) var tex: texture_2d<f32>"
+    assert_includes wgsl, "@group(1) @binding(17) var tex_sampler: sampler"
     assert_includes wgsl, "return textureSample(tex, tex_sampler, uv);"
   end
 
@@ -92,7 +92,7 @@ class WGSLBackendTest < Minitest::Test
     RUBY
 
     assert_includes wgsl, "struct TimeFS_Uniforms"
-    assert_includes wgsl, "@group(1) @binding(0) var<uniform> time_fs_uniforms"
+    assert_includes wgsl, "@group(1) @binding(16) var<uniform> time_fs_uniforms"
     assert_includes wgsl, "let pulse = max(time_fs_uniforms.time, 0.0);"
   end
 
@@ -109,6 +109,7 @@ class WGSLBackendTest < Minitest::Test
     RUBY
 
     assert_includes wgsl, "mvp: mat4x4<f32>"
+    assert_includes wgsl, "@group(1) @binding(0) var<uniform> transform_vs_uniforms"
     assert_includes wgsl, "out.position = (transform_vs_uniforms.mvp * vec4<f32>(position, 1.0));"
   end
 

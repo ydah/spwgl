@@ -12,6 +12,10 @@ module Spwgl
         vertex: %i[vs_in vs_out uniform],
         fragment: %i[fs_in fs_out uniform]
       }.freeze
+      BINDING_BASE_BY_STAGE = {
+        vertex: 0,
+        fragment: 16
+      }.freeze
 
       def self.generate(shaders, type_results: nil)
         new.generate(shaders, type_results: type_results)
@@ -107,6 +111,7 @@ module Spwgl
       def generate_uniforms(shader)
         numeric_uniforms = shader.uniforms.reject { |decl| texture_type?(decl.type) }
         texture_uniforms = shader.uniforms.select { |decl| texture_type?(decl.type) }
+        binding_base = BINDING_BASE_BY_STAGE.fetch(shader.stage)
         lines = []
 
         unless numeric_uniforms.empty?
@@ -115,11 +120,11 @@ module Spwgl
             lines << "  #{wgsl_ident(decl.name)}: #{Analyzer::Builtins.wgsl_type(decl.type)},"
           end
           lines << "};"
-          lines << "@group(1) @binding(0) var<uniform> #{uniform_var(shader)}: #{uniform_type(shader)};"
+          lines << "@group(1) @binding(#{binding_base}) var<uniform> #{uniform_var(shader)}: #{uniform_type(shader)};"
         end
 
         texture_uniforms.each_with_index do |decl, index|
-          binding = numeric_uniforms.empty? ? index : index + 1
+          binding = binding_base + (numeric_uniforms.empty? ? index : index + 1)
           lines << "@group(1) @binding(#{binding}) var #{wgsl_ident(decl.name)}: texture_2d<f32>;"
           lines << "@group(1) @binding(#{binding + texture_uniforms.length}) var #{sampler_name(decl.name)}: sampler;"
         end

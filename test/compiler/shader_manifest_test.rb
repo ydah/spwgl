@@ -34,7 +34,7 @@ class ShaderManifestTest < Minitest::Test
 
     bindings = shader.fetch(:uniforms)
     assert_equal "uniform_buffer", bindings[0].fetch(:kind)
-    assert_equal 0, bindings[0].fetch(:binding)
+    assert_equal 16, bindings[0].fetch(:binding)
     assert_equal 96, bindings[0].fetch(:size)
     assert_equal 16, bindings[0].fetch(:align)
     assert_declaration({ name: :time, wgsl_name: "time", type: "Float", location: 0, offset: 0, size: 4, align: 4, source_path: source_path, line: 3 }, bindings[0].fetch(:fields)[0])
@@ -43,13 +43,13 @@ class ShaderManifestTest < Minitest::Test
     assert_equal "texture", bindings[1].fetch(:kind)
     assert_equal :tex, bindings[1].fetch(:name)
     assert_equal "tex", bindings[1].fetch(:wgsl_name)
-    assert_equal 1, bindings[1].fetch(:binding)
+    assert_equal 17, bindings[1].fetch(:binding)
     assert_equal source_path, bindings[1].fetch(:source_path)
     assert_equal 6, bindings[1].fetch(:line)
     assert_equal "sampler", bindings[2].fetch(:kind)
     assert_equal :tex_sampler, bindings[2].fetch(:name)
     assert_equal :tex_sampler, bindings[2].fetch(:wgsl_name)
-    assert_equal 2, bindings[2].fetch(:binding)
+    assert_equal 18, bindings[2].fetch(:binding)
     assert_equal source_path, bindings[2].fetch(:source_path)
     assert_equal 6, bindings[2].fetch(:line)
   end
@@ -69,6 +69,34 @@ class ShaderManifestTest < Minitest::Test
     shader = manifest.fetch(:shaders).first
     assert_equal "var_spwgl", shader.fetch(:uniforms).first.fetch(:fields).first.fetch(:wgsl_name)
     assert_equal "fn_spwgl", shader.fetch(:outputs).first.fetch(:wgsl_name)
+  end
+
+  def test_separates_vertex_and_fragment_binding_ranges
+    manifest = build_manifest(<<~RUBY)
+      class TransformVS < Spwgl::VertexShader
+        uniform :mvp, Mat4
+
+        def main
+          gl_position = Vec4.new(0.0, 0.0, 0.0, 1.0)
+        end
+      end
+
+      class TintFS < Spwgl::FragmentShader
+        uniform :tint, Color
+        fs_out :color, Color
+
+        def main
+          color = tint
+        end
+      end
+    RUBY
+
+    shaders = manifest.fetch(:shaders)
+    vertex = shaders.find { |shader| shader.fetch(:class_name) == "TransformVS" }
+    fragment = shaders.find { |shader| shader.fetch(:class_name) == "TintFS" }
+
+    assert_equal 0, vertex.fetch(:uniforms).first.fetch(:binding)
+    assert_equal 16, fragment.fetch(:uniforms).first.fetch(:binding)
   end
 
   private

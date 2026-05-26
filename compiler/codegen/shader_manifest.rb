@@ -17,6 +17,10 @@ module Spwgl
         "Mat3" => { align: 16, size: 48 },
         "Mat4" => { align: 16, size: 64 }
       }.freeze
+      BINDING_BASE_BY_STAGE = {
+        vertex: 0,
+        fragment: 16
+      }.freeze
 
       def self.build(shaders)
         new(shaders).build
@@ -60,6 +64,7 @@ module Spwgl
       def uniform_bindings(shader)
         numeric_uniforms = shader.uniforms.reject { |decl| texture_type?(decl.type) }
         texture_uniforms = shader.uniforms.select { |decl| texture_type?(decl.type) }
+        binding_base = BINDING_BASE_BY_STAGE.fetch(shader.stage)
         bindings = []
 
         unless numeric_uniforms.empty?
@@ -68,7 +73,7 @@ module Spwgl
             name: WGSLIdentifiers.uniform_var(shader.class_name),
             kind: "uniform_buffer",
             group: 1,
-            binding: 0,
+            binding: binding_base,
             size: layout.fetch(:size),
             align: layout.fetch(:align),
             fields: layout.fetch(:fields)
@@ -76,7 +81,7 @@ module Spwgl
         end
 
         texture_uniforms.each_with_index do |decl, index|
-          binding = numeric_uniforms.empty? ? index : index + 1
+          binding = binding_base + (numeric_uniforms.empty? ? index : index + 1)
           bindings << {
             name: decl.name,
             wgsl_name: WGSLIdentifiers.ident(decl.name),
