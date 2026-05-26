@@ -29,10 +29,10 @@ module Spwgl
         remove_stale_artifacts(dist_dir)
         metadata = graphics_metadata(input_path)
 
-        if metadata && !emcc_path.nil?
+        if metadata && emcc_available?
           build_graphics_wasm(metadata, dist_dir)
         elsif metadata
-          build_js_fallback(input_path, dist_dir, metadata: metadata, reason: "emcc not found for graphics app")
+          build_js_fallback(input_path, dist_dir, metadata: metadata, reason: "emcc unavailable for graphics app")
         elsif real_toolchain_available?
           build_wasm(input_path, dist_dir)
         else
@@ -47,7 +47,7 @@ module Spwgl
       end
 
       def real_toolchain_available?
-        SpinelBridge.new(root: @root).available? && !emcc_path.nil?
+        SpinelBridge.new(root: @root).available? && emcc_available?
       end
 
       def build_wasm(input_path, dist_dir)
@@ -326,6 +326,20 @@ module Spwgl
           path = `command -v emcc`.strip
           path.empty? ? nil : path
         end
+      end
+
+      def emcc_available?
+        return @emcc_available unless @emcc_available.nil?
+
+        path = emcc_path
+        @emcc_available = if path
+                            _stdout, _stderr, status = Open3.capture3(path, "--version")
+                            status.success?
+                          else
+                            false
+                          end
+      rescue SystemCallError
+        @emcc_available = false
       end
     end
   end

@@ -17,6 +17,16 @@ class WasmBackendTest < Minitest::Test
     end
   end
 
+  BrokenEmccBackend = Class.new(Spwgl::Codegen::WasmBackend) do
+    attr_writer :fake_emcc
+
+    private
+
+    def emcc_path
+      @fake_emcc
+    end
+  end
+
   def test_non_graphics_program_uses_console_js_fallback
     Dir.mktmpdir do |dir|
       input = File.join(dir, "hello.rb")
@@ -91,6 +101,31 @@ class WasmBackendTest < Minitest::Test
       app_js = File.read(File.join(dist, "app.js"))
 
       assert_includes app_js, "runtime.beginFrame([0.1,0.2,0.3,0.75]);"
+    end
+  end
+
+  def test_graphics_build_falls_back_when_emcc_is_not_executable
+    Dir.mktmpdir do |dir|
+      fake_emcc = File.join(dir, "emcc")
+      input = File.join(dir, "app.rb")
+      dist = File.join(dir, "dist")
+      File.write(fake_emcc, "#!/bin/sh\nexit 1\n")
+      FileUtils.chmod(0755, fake_emcc)
+      File.write(input, <<~RUBY)
+        class Demo < Spwgl::App
+        end
+
+        Spwgl.run(Demo)
+      RUBY
+
+      backend = BrokenEmccBackend.new(root: dir)
+      backend.fake_emcc = fake_emcc
+      artifact = backend.build(input, dist)
+
+      assert_equal :js_fallback, artifact.mode
+      assert_includes artifact.diagnostics.first, "emcc unavailable for graphics app"
+      assert_path_exists File.join(dist, "app.js")
+      refute_path_exists File.join(dist, "app.wasm")
     end
   end
 end
