@@ -298,8 +298,17 @@ module Spwgl
           width: metadata.width,
           height: metadata.height,
           kind: metadata.kind,
+          meshes: mesh_configs(metadata),
           materials: material_configs(metadata)
         }
+      end
+
+      def mesh_configs(metadata)
+        metadata.meshes.map do |mesh|
+          {
+            kind: mesh.kind
+          }
+        end
       end
 
       def material_configs(metadata)

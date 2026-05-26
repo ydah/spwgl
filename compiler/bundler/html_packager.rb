@@ -146,6 +146,7 @@ module Spwgl
               this.width = 800;
               this.height = 600;
               this.materials = [];
+              this.meshes = [];
               this.materialResources = new Map();
               this.depthTexture = null;
               this.depthView = null;
@@ -202,6 +203,7 @@ module Spwgl
               this.width = config.width || 800;
               this.height = config.height || 600;
               this.materials = Array.isArray(config.materials) ? config.materials : [];
+              this.meshes = Array.isArray(config.meshes) ? config.meshes : [];
               this.reportMaterialShaderDiagnostics();
               this.prepareMaterialResources();
               this.canvas.style.width = `${this.width}px`;

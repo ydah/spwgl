@@ -9,8 +9,9 @@ module Spwgl
     GraphicsCircle = Struct.new(:x, :y, :radius, :color, keyword_init: true)
     GraphicsLine = Struct.new(:x1, :y1, :x2, :y2, :width, :color, keyword_init: true)
     GraphicsMaterial = Struct.new(:vertex, :fragment, :fragment_raw, :uniforms, :line, :column, :source_path, keyword_init: true)
+    GraphicsMesh = Struct.new(:kind, :line, :column, :source_path, keyword_init: true)
     GraphicsDiagnostic = Struct.new(:message, :line, :column, :source_path, keyword_init: true)
-    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :kind, :diagnostics, keyword_init: true)
+    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :meshes, :kind, :diagnostics, keyword_init: true)
 
     class GraphicsAppCompiler
       class NotGraphicsApp < StandardError; end
@@ -45,6 +46,7 @@ module Spwgl
 
         validate_canvas_commands(app_class)
         materials = material_bindings(app_class)
+        meshes = mesh_bindings(app_class)
         GraphicsPlan.new(
           title: run_title(run_call) || File.basename(input_path),
           width: run_integer(run_call, :width) || 800,
@@ -54,7 +56,8 @@ module Spwgl
           circles: draw_commands(app_class, :draw_circle),
           lines: draw_commands(app_class, :draw_line),
           materials: materials,
-          kind: run_kind(run_call) || app_kind(app_class, input_path, materials),
+          meshes: meshes,
+          kind: run_kind(run_call) || app_kind(app_class, input_path, materials, meshes),
           diagnostics: @diagnostics
         )
       end
@@ -223,8 +226,8 @@ module Spwgl
         end
       end
 
-      def app_kind(app_class, input_path, materials)
-        explicit = setup_kind(app_class, materials)
+      def app_kind(app_class, input_path, materials, meshes)
+        explicit = setup_kind(meshes, materials)
         return explicit if explicit
 
         class_name = app_class ? const_path(app_class.constant_path) : ""
@@ -239,20 +242,39 @@ module Spwgl
         "quad"
       end
 
-      def setup_kind(app_class, materials)
-        setup = find_method(app_class, :setup)
-        return nil unless setup&.body
-
-        has_cube = false
-        walk(setup.body) do |node|
-          next unless node.is_a?(Prism::CallNode)
-
-          has_cube ||= node.name == :cube && const_path(node.receiver) == "Mesh"
-        end
+      def setup_kind(meshes, materials)
+        has_cube = meshes.any? { |mesh| mesh.kind == "cube" }
         return "phong" if has_cube && !materials.empty?
         return "cube" if has_cube
 
         nil
+      end
+
+      def mesh_bindings(app_class)
+        setup = find_method(app_class, :setup)
+        return [] unless setup&.body
+
+        meshes = []
+        walk(setup.body) do |node|
+          next unless mesh_constructor?(node)
+
+          meshes << mesh_from_call(node)
+        end
+        meshes
+      end
+
+      def mesh_constructor?(node)
+        node.is_a?(Prism::CallNode) && node.name == :cube && const_path(node.receiver) == "Mesh"
+      end
+
+      def mesh_from_call(node)
+        location = node.location
+        GraphicsMesh.new(
+          kind: "cube",
+          line: location.start_line,
+          column: location.start_column,
+          source_path: @node_source_paths[node.object_id]
+        )
       end
 
       def material_bindings(app_class)

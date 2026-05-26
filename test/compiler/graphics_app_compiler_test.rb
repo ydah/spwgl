@@ -50,6 +50,9 @@ class GraphicsAppCompilerTest < Minitest::Test
     RUBY
 
     assert_equal "phong", plan.kind
+    assert_equal 1, plan.meshes.length
+    assert_equal "cube", plan.meshes.first.kind
+    assert_match %r{/app\.rb\z}, plan.meshes.first.source_path
     assert_equal 1, plan.materials.length
     assert_equal "PhongVS", plan.materials.first.vertex
     assert_equal "PhongFS", plan.materials.first.fragment
