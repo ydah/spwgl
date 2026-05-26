@@ -150,6 +150,27 @@ class WGSLBackendTest < Minitest::Test
     assert_includes wgsl, "let inverted = (-squared);"
   end
 
+  def test_generates_float_promotions_for_int_literals_and_locals
+    wgsl = compile(<<~RUBY)
+      class IntPromotionFS < Spwgl::FragmentShader
+        fs_in :uv, Vec2
+        fs_out :color, Color
+
+        def main
+          count = 1
+          scaled = uv * count
+          pulse = count + 2.0
+          color = Color.rgb(count, pulse, scaled.x)
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "let count = 1;"
+    assert_includes wgsl, "let scaled = (uv * f32(count));"
+    assert_includes wgsl, "let pulse = (f32(count) + 2.0);"
+    assert_includes wgsl, "return vec4<f32>(f32(count), pulse, scaled.x, 1.0);"
+  end
+
   def test_generates_phong_like_fragment
     wgsl = compile(<<~RUBY)
       class LightFS < Spwgl::FragmentShader

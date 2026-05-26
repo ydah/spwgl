@@ -206,9 +206,18 @@ module Spwgl
       end
 
       def generate_operator(node)
-        left = generate_expression(node.receiver)
-        right = generate_expression(node.arguments.arguments.first)
+        right_node = node.arguments.arguments.first
+        left_type = expression_type(node.receiver)
+        right_type = expression_type(right_node)
+        left = generate_operator_operand(node.receiver, right_type)
+        right = generate_operator_operand(right_node, left_type)
         "(#{left} #{node.name} #{right})"
+      end
+
+      def generate_operator_operand(node, counterpart_type)
+        return generate_float_expression(node) if float_context?(counterpart_type) && integer_expression?(node)
+
+        generate_expression(node)
       end
 
       def generate_instance_call(node, receiver, args)
@@ -398,8 +407,36 @@ module Spwgl
 
       def generate_float_expression(node)
         return "#{node.value}.0" if node.is_a?(Prism::IntegerNode)
+        return "f32(#{wgsl_ident(node.name)})" if int_local_read?(node)
 
         generate_expression(node)
+      end
+
+      def expression_type(node)
+        case node
+        when Prism::FloatNode
+          "Float"
+        when Prism::IntegerNode
+          "Int"
+        when Prism::LocalVariableReadNode
+          @type_result.locals[node.name.to_sym]
+        when Prism::ConstantReadNode
+          node.name.to_s
+        when Prism::CallNode
+          @type_result.locals[node.name.to_sym] if node.receiver.nil? && (node.arguments.nil? || node.arguments.arguments.empty?)
+        end
+      end
+
+      def float_context?(type)
+        %w[Float Vec2 Vec3 Vec4 Mat3 Mat4 Color].include?(type)
+      end
+
+      def integer_expression?(node)
+        node.is_a?(Prism::IntegerNode) || int_local_read?(node)
+      end
+
+      def int_local_read?(node)
+        node.is_a?(Prism::LocalVariableReadNode) && @type_result.locals[node.name.to_sym] == "Int"
       end
 
       def color_hex_literal(node)
