@@ -263,8 +263,8 @@ module Spwgl
     def usage
       @stdout.puts <<~TEXT
         usage:
-          spwgl build <app.rb>
-          spwgl parse <app.rb>
+          spwgl build [--out-dir dist] <app.rb>
+          spwgl parse [--shaders] <app.rb>
           spwgl serve [--watch]
       TEXT
       0

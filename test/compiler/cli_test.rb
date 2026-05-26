@@ -6,6 +6,17 @@ require_relative "../test_helper"
 require "main"
 
 class CLITest < Minitest::Test
+  def test_usage_lists_supported_options
+    stdout = StringIO.new
+
+    status = Spwgl::CLI.new(["--help"], stdout: stdout, stderr: StringIO.new).run
+
+    assert_equal 0, status
+    assert_includes stdout.string, "spwgl build [--out-dir dist] <app.rb>"
+    assert_includes stdout.string, "spwgl parse [--shaders] <app.rb>"
+    assert_includes stdout.string, "spwgl serve [--watch]"
+  end
+
   def test_build_supports_out_dir_and_writes_dependency_metadata
     Dir.mktmpdir do |dir|
       app = File.join(dir, "app.rb")
