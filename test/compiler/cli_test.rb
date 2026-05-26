@@ -71,6 +71,25 @@ class CLITest < Minitest::Test
     end
   end
 
+  def test_build_parse_errors_include_location_and_summary
+    Dir.mktmpdir do |dir|
+      app = File.join(dir, "bad.rb")
+      dist = File.join(dir, "dist")
+      File.write(app, "class Bad\n")
+      stdout = StringIO.new
+      stderr = StringIO.new
+
+      status = Spwgl::CLI.new(["build", app, "--out-dir", dist], stdout: stdout, stderr: stderr).run
+
+      assert_equal 1, status
+      assert_empty stdout.string
+      assert_match(/#{Regexp.escape(app)}:1:\d+:/, stderr.string)
+      assert_equal "0 warnings, 1 errors", stderr.string.lines.last.chomp
+      refute_match(/from .*main\.rb/, stderr.string)
+      refute_path_exists dist
+    end
+  end
+
   def test_parse_shaders_outputs_shader_debug_json
     Dir.mktmpdir do |dir|
       shader = File.join(dir, "shader.rb")

@@ -41,6 +41,7 @@ module Spwgl
       end
     rescue ArgumentError, Frontend::Parser::LoadError, Frontend::Parser::ParseError => error
       @stderr.puts error.message
+      @stderr.puts "0 warnings, 1 errors" if command == "build"
       1
     end
 

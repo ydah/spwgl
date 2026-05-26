@@ -24,7 +24,7 @@ class ParserTest < Minitest::Test
     end
   end
 
-  def test_parse_error_includes_source_path
+  def test_parse_error_includes_source_location
     Dir.mktmpdir do |dir|
       path = File.join(dir, "bad.rb")
       File.write(path, "class Bad\n")
@@ -33,7 +33,7 @@ class ParserTest < Minitest::Test
         Spwgl::Frontend::Parser.parse(path)
       end
 
-      assert_includes error.message, path
+      assert_match(/#{Regexp.escape(path)}:1:\d+:/, error.message)
     end
   end
 
