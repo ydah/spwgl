@@ -2,6 +2,8 @@
 
 module Spwgl
   class Scene
+    Entry = Struct.new(:node, :material, keyword_init: true)
+
     attr_reader :nodes
 
     def initialize
@@ -9,7 +11,7 @@ module Spwgl
     end
 
     def add(node, material: nil)
-      entry = { node: node, material: material }
+      entry = Entry.new(node: node, material: material)
       @nodes << entry
       entry
     end
@@ -17,4 +19,3 @@ module Spwgl
 end
 
 Scene = Spwgl::Scene unless Object.const_defined?(:Scene)
-

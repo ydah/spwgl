@@ -68,4 +68,17 @@ class GfxTest < Minitest::Test
 
     assert_equal "Material accepts either fragment or fragment_raw, not both", error.message
   end
+
+  def test_scene_add_returns_entry_handle
+    scene = Scene.new
+    node = Mesh.cube
+    material = Material.new(vertex: Object)
+
+    entry = scene.add(node, material: material)
+
+    assert_instance_of Spwgl::Scene::Entry, entry
+    assert_same node, entry.node
+    assert_same material, entry.material
+    assert_equal [entry], scene.nodes
+  end
 end
