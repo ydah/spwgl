@@ -88,6 +88,10 @@ module Spwgl
         a.w + (b.w - a.w) * t
       )
     end
+
+    def to_a
+      [@x, @y, @z, @w]
+    end
   end
 end
 

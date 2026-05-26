@@ -68,6 +68,18 @@ class MathTest < Minitest::Test
     assert_array_in_delta [1.0, 0.0, 0.0, 1.0], rotated.to_a
   end
 
+  def test_quat_slerp_handles_same_orientation
+    result = Quat.slerp(Quat.identity, Quat.identity, 0.5)
+
+    assert_array_in_delta Quat.identity.to_a, result.to_a
+  end
+
+  def test_quat_slerp_uses_shortest_path_for_negated_quaternion
+    result = Quat.slerp(Quat.identity, Quat.new(0.0, 0.0, 0.0, -1.0), 0.5)
+
+    assert_array_in_delta Quat.identity.to_a, result.to_a
+  end
+
   def test_color_hex
     color = Color.hex("#ff0080")
     assert_in_delta 1.0, color.r, 0.000001
