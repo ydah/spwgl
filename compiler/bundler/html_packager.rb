@@ -149,6 +149,7 @@ module Spwgl
               this.meshes = [];
               this.materialResources = new Map();
               this.materialTextureResources = new Map();
+              this.materialPipelines = new Map();
               this.depthTexture = null;
               this.depthView = null;
               this.clearColor = [0, 0, 0, 1];
@@ -212,6 +213,7 @@ module Spwgl
               this.meshes = Array.isArray(config.meshes) ? config.meshes : [];
               this.reportMaterialShaderDiagnostics();
               this.prepareMaterialResources();
+              this.prepareMaterialPipelines();
               this.canvas.style.width = `${this.width}px`;
               this.canvas.style.height = `${this.height}px`;
               this.resizeCanvas();
@@ -276,6 +278,66 @@ module Spwgl
                     });
                   }
                 }
+              });
+            }
+
+            prepareMaterialPipelines() {
+              this.materialPipelines.clear();
+              this.materials.forEach((material, materialIndex) => {
+                const pipeline = this.createMaterialPipeline(material);
+                if (pipeline) this.materialPipelines.set(materialIndex, pipeline);
+              });
+            }
+
+            createMaterialPipeline(material) {
+              if (!this.generatedShaders.module) return null;
+
+              const shaders = this.materialShaders(material);
+              if (!shaders.vertex || !shaders.fragment) return null;
+              if (!this.materialShaderBindingsSupported(shaders)) return null;
+              if (!this.cubeVertexLayoutSupports(shaders.vertex)) return null;
+
+              try {
+                return this.device.createRenderPipeline({
+                  layout: "auto",
+                  vertex: {
+                    module: this.generatedShaders.module,
+                    entryPoint: shaders.vertex.entry,
+                    buffers: [this.cubeVertexBufferLayout(shaders.vertex.inputs)]
+                  },
+                  fragment: {
+                    module: this.generatedShaders.module,
+                    entryPoint: shaders.fragment.entry,
+                    targets: [{ format: this.format }]
+                  },
+                  primitive: { topology: "triangle-list", cullMode: "back" },
+                  depthStencil: {
+                    format: "depth24plus",
+                    depthWriteEnabled: true,
+                    depthCompare: "less"
+                  }
+                });
+              } catch (error) {
+                showOverlay(runtimeOverlay, error?.message || "failed to create generated material pipeline");
+                return null;
+              }
+            }
+
+            materialShaderBindingsSupported(shaders) {
+              return this.materialUniformBindings(shaders.vertex).length === 0 &&
+                this.materialUniformBindings(shaders.fragment).length === 0 &&
+                this.materialTextureBindings(shaders.vertex).length === 0 &&
+                this.materialTextureBindings(shaders.fragment).length === 0;
+            }
+
+            cubeVertexLayoutSupports(vertexShader) {
+              const inputs = Array.isArray(vertexShader.inputs) ? vertexShader.inputs : [];
+              if (inputs.length === 0) return false;
+
+              const typesByLocation = ["Vec3", "Vec3", "Color"];
+              return inputs.every((input) => {
+                const expected = typesByLocation[input.location];
+                return expected === input.type || (expected === "Color" && input.type === "Vec4");
               });
             }
 
@@ -708,13 +770,18 @@ module Spwgl
               }
 
               if (this.cube) {
-                this.device.queue.writeBuffer(
-                  this.cubeUniformBuffer,
-                  0,
-                  new Float32Array([this.angle, this.width / this.height, this.cube.phong ? 1 : 0, 0])
-                );
-                pass.setPipeline(this.cubePipeline);
-                pass.setBindGroup(0, this.cubeBindGroup);
+                const materialPipeline = this.materialPipelines.get(0);
+                if (materialPipeline) {
+                  pass.setPipeline(materialPipeline);
+                } else {
+                  this.device.queue.writeBuffer(
+                    this.cubeUniformBuffer,
+                    0,
+                    new Float32Array([this.angle, this.width / this.height, this.cube.phong ? 1 : 0, 0])
+                  );
+                  pass.setPipeline(this.cubePipeline);
+                  pass.setBindGroup(0, this.cubeBindGroup);
+                }
                 pass.setVertexBuffer(0, this.cubeBuffer);
                 pass.draw(36);
               }
@@ -768,6 +835,18 @@ module Spwgl
                 },
                 primitive: { topology: "triangle-list" }
               });
+            }
+
+            cubeVertexBufferLayout(inputs = null) {
+              const allAttributes = [
+                { shaderLocation: 0, offset: 0, format: "float32x3" },
+                { shaderLocation: 1, offset: 12, format: "float32x3" },
+                { shaderLocation: 2, offset: 24, format: "float32x4" }
+              ];
+              const attributes = Array.isArray(inputs)
+                ? inputs.map((input) => allAttributes.find((attribute) => attribute.shaderLocation === input.location)).filter(Boolean)
+                : allAttributes;
+              return { arrayStride: 40, attributes };
             }
 
             createCubePipeline() {
@@ -833,14 +912,7 @@ module Spwgl
                 vertex: {
                   module: shader,
                   entryPoint: "vs_main",
-                  buffers: [{
-                    arrayStride: 40,
-                    attributes: [
-                      { shaderLocation: 0, offset: 0, format: "float32x3" },
-                      { shaderLocation: 1, offset: 12, format: "float32x3" },
-                      { shaderLocation: 2, offset: 24, format: "float32x4" }
-                    ]
-                  }]
+                  buffers: [this.cubeVertexBufferLayout()]
                 },
                 fragment: {
                   module: shader,
