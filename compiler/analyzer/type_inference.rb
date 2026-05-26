@@ -391,7 +391,7 @@ module Spwgl
         components = {
           Vec2: %i[x y],
           Vec3: %i[x y z],
-          Vec4: %i[x y z w],
+          Vec4: %i[x y z w r g b a],
           Color: %i[r g b a x y z w]
         }.fetch(receiver_type&.to_sym, [])
         requested = name.to_s.chars.map(&:to_sym)

@@ -114,6 +114,21 @@ class WGSLBackendTest < Minitest::Test
     assert_includes wgsl, "return vec4<f32>(rgb.x, rgb.y, rgb.z, 1.0);"
   end
 
+  def test_generates_vec4_rgba_swizzle
+    wgsl = compile(<<~RUBY)
+      class Vec4SwizzleFS < Spwgl::FragmentShader
+        fs_in :tint, Vec4
+        fs_out :color, Color
+
+        def main
+          color = tint.rgba
+        end
+      end
+    RUBY
+
+    assert_includes wgsl, "return tint.rgba;"
+  end
+
   def test_generates_pow
     wgsl = compile(<<~RUBY)
       class PowFS < Spwgl::FragmentShader
