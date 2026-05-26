@@ -875,7 +875,7 @@ module Spwgl
             if (typeof appModule.setupApp === "function") {
               appModule.setupApp(runtime);
             } else if (typeof appModule.default === "function") {
-              globalThis.__spwglRuntime = runtime;
+              globalThis.__spwglBridge = { runtime };
               const wasmApp = await appModule.default();
               if (typeof wasmApp._spwgl_setup === "function" && typeof wasmApp._spwgl_frame === "function") {
                 wasmApp._spwgl_setup();

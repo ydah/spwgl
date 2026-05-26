@@ -69,6 +69,8 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, "getCompilationInfo"
       assert_includes runtime, "Shader compilation diagnostics"
       assert_includes runtime, "showOverlay(runtimeOverlay"
+      assert_includes runtime, "globalThis.__spwglBridge = { runtime }"
+      refute_includes runtime, "__spwglRuntime"
     end
   end
 

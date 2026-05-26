@@ -194,6 +194,8 @@ class WasmBackendTest < Minitest::Test
       assert_includes c_source, "if (kind === SPWGL_KIND_PONG) runtime.setupPong();"
       assert_includes c_source, "if (kind === SPWGL_KIND_PONG) runtime.drawPong(dt);"
       assert_includes c_source, "spwgl_kind_setup(SPWGL_KIND_PONG);"
+      assert_includes c_source, "globalThis.__spwglBridge && globalThis.__spwglBridge.runtime"
+      refute_includes c_source, "__spwglRuntime"
       refute_includes c_source, "if (kind === 3)"
     end
   end

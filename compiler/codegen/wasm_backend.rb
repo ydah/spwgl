@@ -211,36 +211,36 @@ module Spwgl
           #{kind_defines}
 
           EM_JS(void, spwgl_configure, (int width, int height), {
-            const runtime = globalThis.__spwglRuntime;
+            const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
             runtime.configure({ title: #{JSON.generate(metadata.title)}, width, height, materials: #{JSON.generate(material_configs(metadata))} });
           });
 
           EM_JS(void, spwgl_begin_frame, (void), {
-            const runtime = globalThis.__spwglRuntime;
+            const runtime = #{runtime_bridge_expression};
             if (runtime) runtime.beginFrame(#{JSON.generate(metadata.clear)});
           });
 
           EM_JS(void, spwgl_draw_rect, (double x, double y, double w, double h, double r, double g, double b, double a), {
-            const runtime = globalThis.__spwglRuntime;
+            const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
             runtime.drawRect(x, y, w, h, [r, g, b, a]);
           });
 
           EM_JS(void, spwgl_draw_circle, (double x, double y, double radius, double r, double g, double b, double a), {
-            const runtime = globalThis.__spwglRuntime;
+            const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
             runtime.drawCircle(x, y, radius, [r, g, b, a]);
           });
 
           EM_JS(void, spwgl_draw_line, (double x1, double y1, double x2, double y2, double width, double r, double g, double b, double a), {
-            const runtime = globalThis.__spwglRuntime;
+            const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
             runtime.drawLine(x1, y1, x2, y2, width, [r, g, b, a]);
           });
 
           EM_JS(void, spwgl_kind_setup, (int kind), {
-            const runtime = globalThis.__spwglRuntime;
+            const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
             if (kind === SPWGL_KIND_PONG) runtime.setupPong();
             if (kind === SPWGL_KIND_SPRITES) runtime.setupSprites(5000);
@@ -249,7 +249,7 @@ module Spwgl
           });
 
           EM_JS(void, spwgl_kind_frame, (int kind, double dt), {
-            const runtime = globalThis.__spwglRuntime;
+            const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
             if (kind === SPWGL_KIND_CUBE) runtime.drawCube(dt, false);
             if (kind === SPWGL_KIND_PHONG) runtime.drawCube(dt, true);
@@ -261,7 +261,7 @@ module Spwgl
           });
 
           EM_JS(void, spwgl_end_frame, (void), {
-            const runtime = globalThis.__spwglRuntime;
+            const runtime = #{runtime_bridge_expression};
             if (runtime) runtime.endFrame();
           });
 
@@ -286,6 +286,10 @@ module Spwgl
 
       def graphics_wasm_exports
         %w[_main _spwgl_setup _spwgl_frame]
+      end
+
+      def runtime_bridge_expression
+        "(globalThis.__spwglBridge && globalThis.__spwglBridge.runtime)"
       end
 
       def app_config(metadata)
