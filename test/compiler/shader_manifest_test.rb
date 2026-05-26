@@ -12,6 +12,8 @@ class ShaderManifestTest < Minitest::Test
       class TextureFS < Spwgl::FragmentShader
         fs_in :uv, Vec2
         uniform :time, Float
+        uniform :normal, Vec3
+        uniform :mvp, Mat4
         uniform :tex, Texture2D
         fs_out :color, Color
 
@@ -31,8 +33,11 @@ class ShaderManifestTest < Minitest::Test
     bindings = shader.fetch(:uniforms)
     assert_equal "uniform_buffer", bindings[0].fetch(:kind)
     assert_equal 0, bindings[0].fetch(:binding)
-    assert_equal :time, bindings[0].fetch(:fields).first.fetch(:name)
-    assert_equal "time", bindings[0].fetch(:fields).first.fetch(:wgsl_name)
+    assert_equal 96, bindings[0].fetch(:size)
+    assert_equal 16, bindings[0].fetch(:align)
+    assert_equal({ name: :time, wgsl_name: "time", type: "Float", location: 0, offset: 0, size: 4, align: 4 }, bindings[0].fetch(:fields)[0])
+    assert_equal({ name: :normal, wgsl_name: "normal", type: "Vec3", location: 1, offset: 16, size: 12, align: 16 }, bindings[0].fetch(:fields)[1])
+    assert_equal({ name: :mvp, wgsl_name: "mvp", type: "Mat4", location: 2, offset: 32, size: 64, align: 16 }, bindings[0].fetch(:fields)[2])
     assert_equal "texture", bindings[1].fetch(:kind)
     assert_equal :tex, bindings[1].fetch(:name)
     assert_equal "tex", bindings[1].fetch(:wgsl_name)

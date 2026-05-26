@@ -5,6 +5,19 @@ require_relative "wgsl_identifiers"
 module Spwgl
   module Codegen
     class ShaderManifest
+      UNIFORM_LAYOUT = {
+        "Float" => { align: 4, size: 4 },
+        "Int" => { align: 4, size: 4 },
+        "Bool" => { align: 4, size: 4 },
+        "Vec2" => { align: 8, size: 8 },
+        "Vec3" => { align: 16, size: 12 },
+        "Vec4" => { align: 16, size: 16 },
+        "Color" => { align: 16, size: 16 },
+        "Quat" => { align: 16, size: 16 },
+        "Mat3" => { align: 16, size: 48 },
+        "Mat4" => { align: 16, size: 64 }
+      }.freeze
+
       def self.build(shaders)
         new(shaders).build
       end
@@ -49,12 +62,15 @@ module Spwgl
         bindings = []
 
         unless numeric_uniforms.empty?
+          layout = uniform_layout(numeric_uniforms)
           bindings << {
             name: WGSLIdentifiers.uniform_var(shader.class_name),
             kind: "uniform_buffer",
             group: 1,
             binding: 0,
-            fields: declarations(numeric_uniforms)
+            size: layout.fetch(:size),
+            align: layout.fetch(:align),
+            fields: layout.fetch(:fields)
           }
         end
 
@@ -78,6 +94,36 @@ module Spwgl
         end
 
         bindings
+      end
+
+      def uniform_layout(uniforms)
+        offset = 0
+        max_align = 1
+        fields = uniforms.each_with_index.map do |decl, index|
+          shape = UNIFORM_LAYOUT.fetch(decl.type)
+          align = shape.fetch(:align)
+          size = shape.fetch(:size)
+          max_align = [max_align, align].max
+          offset = align_to(offset, align)
+          field = declarations([decl]).first.merge(
+            location: index,
+            offset: offset,
+            size: size,
+            align: align
+          )
+          offset += size
+          field
+        end
+
+        {
+          fields: fields,
+          align: max_align,
+          size: align_to(offset, max_align)
+        }
+      end
+
+      def align_to(offset, align)
+        ((offset + align - 1) / align) * align
       end
 
       def entry_name(shader)
