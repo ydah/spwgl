@@ -7,7 +7,7 @@ module Spwgl
     GraphicsRect = Struct.new(:x, :y, :w, :h, :color, keyword_init: true)
     GraphicsCircle = Struct.new(:x, :y, :radius, :color, keyword_init: true)
     GraphicsLine = Struct.new(:x1, :y1, :x2, :y2, :width, :color, keyword_init: true)
-    GraphicsDiagnostic = Struct.new(:message, :line, :column, keyword_init: true)
+    GraphicsDiagnostic = Struct.new(:message, :line, :column, :source_path, keyword_init: true)
     GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :kind, :diagnostics, keyword_init: true)
 
     class GraphicsAppCompiler
@@ -31,6 +31,8 @@ module Spwgl
       def compile(input_path)
         @diagnostics = []
         programs = Frontend::Parser.parse_graph(input_path)
+        @node_source_paths = {}
+        programs.each { |program| index_source_paths(program) }
         run_call = find_run_call(programs)
         raise NotGraphicsApp, "Spwgl.run not found" unless run_call
 
@@ -450,8 +452,13 @@ module Spwgl
         @diagnostics << GraphicsDiagnostic.new(
           message: message,
           line: location.start_line,
-          column: location.start_column
+          column: location.start_column,
+          source_path: @node_source_paths[node.object_id]
         )
+      end
+
+      def index_source_paths(program)
+        walk(program.prism) { |node| @node_source_paths[node.object_id] = program.path }
       end
     end
   end

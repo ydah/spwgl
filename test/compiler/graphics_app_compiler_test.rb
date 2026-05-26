@@ -71,6 +71,28 @@ class GraphicsAppCompilerTest < Minitest::Test
     end
   end
 
+  def test_diagnostics_include_required_file_source_path
+    Dir.mktmpdir do |dir|
+      demo = File.join(dir, "demo.rb")
+      File.write(demo, <<~RUBY)
+        class Demo < Spwgl::App
+          def draw
+            Canvas2D.draw_triangle(1, 2, 3, 4, 5, 6, color: Color.blue)
+          end
+        end
+      RUBY
+      File.write(File.join(dir, "app.rb"), <<~RUBY)
+        require_relative "demo"
+        Spwgl.run(Demo)
+      RUBY
+
+      plan = Spwgl::Codegen::GraphicsAppCompiler.compile(File.join(dir, "app.rb"))
+
+      diagnostic = plan.diagnostics.find { |item| item.message == "unsupported Canvas2D.draw_triangle command" }
+      assert_equal demo, diagnostic.source_path
+    end
+  end
+
   def test_finds_run_call_in_required_file
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "run.rb"), <<~RUBY)
