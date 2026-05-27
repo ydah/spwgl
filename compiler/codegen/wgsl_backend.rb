@@ -229,32 +229,32 @@ module Spwgl
           return "#{helper_name(expression.name)}(#{args.join(', ')})"
         end
 
-        return generate_operator(expression) if %i[+ - * / < <= > >= == !=].include?(expression.name)
+        if Analyzer::Builtins.arithmetic_operator?(expression.name) || Analyzer::Builtins.comparison_operator?(expression.name)
+          return generate_operator(expression)
+        end
         return "(-#{generate_expression(expression.receiver)})" if expression.name == :-@
         return "(!#{generate_expression(expression.receiver)})" if expression.name == :!
         return "pow(#{generate_float_expression(expression.receiver)}, #{generate_float_expression(expression.arguments.first)})" if expression.name == :**
-        return generate_builtin_function(expression) if expression.receiver.nil? && builtin_function?(expression.name)
+        if expression.receiver.nil? && (global_function = Analyzer::Builtins.global_function(expression.name))
+          return generate_semantic_call(global_function, nil, expression)
+        end
 
         receiver = expression.receiver ? generate_expression(expression.receiver) : nil
-        receiver_name = receiver&.to_s
-        return color_hex_literal(expression) if receiver_name == "Color" && expression.name == :hex
+        receiver_type = expression_type(expression.receiver)
 
-        args = expression.arguments.map { |arg| generate_expression(arg) }
-
-        case [receiver_name, expression.name]
-        when ["Vec2", :new] then "vec2<f32>(#{float_args(expression).join(', ')})"
-        when ["Vec3", :new] then "vec3<f32>(#{float_args(expression).join(', ')})"
-        when ["Vec4", :new] then "vec4<f32>(#{float_args(expression).join(', ')})"
-        when ["Mat3", :new] then "mat3x3<f32>(#{matrix_args(expression, 3).join(', ')})"
-        when ["Mat4", :new] then "mat4x4<f32>(#{matrix_args(expression, 4).join(', ')})"
-        when ["Color", :new], ["Color", :rgba] then "vec4<f32>(#{float_args(expression).join(', ')})"
-        when ["Color", :rgb] then "vec4<f32>(#{float_args(expression).join(', ')}, 1.0)"
-        when ["Float", :max] then "max(#{float_args(expression).join(', ')})"
-        when ["Float", :min] then "min(#{float_args(expression).join(', ')})"
-        when ["Float", :clamp] then "clamp(#{float_args(expression).join(', ')})"
-        else
-          generate_instance_call(expression, receiver, args)
+        if expression.receiver&.kind == :constant && (class_function = Analyzer::Builtins.class_function(receiver_type, expression.name))
+          return generate_semantic_call(class_function, receiver, expression)
         end
+
+        if Analyzer::Builtins.swizzle_result(receiver_type, expression.name)
+          return "#{receiver}.#{expression.name}"
+        end
+
+        if (instance_method = Analyzer::Builtins.instance_method(receiver_type, expression.name))
+          return generate_semantic_call(instance_method, receiver, expression)
+        end
+
+        raise UnsupportedExpressionError, "unsupported call #{receiver}.#{expression.name}"
       end
 
       def generate_operator(expression)
@@ -278,23 +278,26 @@ module Spwgl
         generate_expression(expression)
       end
 
-      def generate_instance_call(expression, receiver, args)
-        return "normalize(#{receiver})" if expression.name == :normalize
-        return "dot(#{receiver}, #{args.first})" if expression.name == :dot
-        return "cross(#{receiver}, #{args.first})" if expression.name == :cross
-        return "#{receiver}.#{expression.name}" if %i[xy xyz rgb rgba x y z w].include?(expression.name)
-        return "textureSample(#{receiver}, #{sampler_name(receiver)}, #{args.first})" if expression.name == :sample
-
-        raise UnsupportedExpressionError, "unsupported call #{receiver}.#{expression.name}"
-      end
-
-      def generate_builtin_function(expression)
-        args = if float_builtin_function?(expression.name)
-                 float_args(expression)
-               else
-                 expression.arguments.map { |arg| generate_expression(arg) }
-               end
-        "#{expression.name}(#{args.join(', ')})"
+      def generate_semantic_call(spec, receiver, expression)
+        case spec.fetch(:wgsl)
+        when :constructor
+          "#{spec.fetch(:wgsl_name)}(#{semantic_args(spec, expression).join(', ')})"
+        when :matrix_constructor
+          "#{spec.fetch(:wgsl_name)}(#{matrix_args(expression, spec.fetch(:matrix_size)).join(', ')})"
+        when :color_rgb
+          "#{spec.fetch(:wgsl_name)}(#{semantic_args(spec, expression).join(', ')}, 1.0)"
+        when :color_hex
+          color_hex_literal(expression)
+        when :function
+          "#{spec.fetch(:wgsl_name)}(#{semantic_args(spec, expression).join(', ')})"
+        when :receiver_function
+          "#{spec.fetch(:wgsl_name)}(#{([receiver] + semantic_args(spec, expression)).join(', ')})"
+        when :texture_sample
+          args = semantic_args(spec, expression)
+          "textureSample(#{receiver}, #{sampler_name(receiver)}, #{args.first})"
+        else
+          raise UnsupportedExpressionError, "unsupported semantic WGSL form #{spec.fetch(:wgsl)}"
+        end
       end
 
       def entry_return_type(shader)
@@ -445,6 +448,12 @@ module Spwgl
         expression.arguments.map { |arg| generate_float_expression(arg) }
       end
 
+      def semantic_args(spec, expression)
+        return float_args(expression) if spec[:float_args]
+
+        expression.arguments.map { |arg| generate_expression(arg) }
+      end
+
       def matrix_args(expression, size)
         values = float_args(expression)
         (0...size).flat_map do |column|
@@ -465,7 +474,7 @@ module Spwgl
       end
 
       def float_context?(type)
-        %w[Float Vec2 Vec3 Vec4 Mat3 Mat4 Color].include?(type)
+        Analyzer::Builtins.float_context?(type)
       end
 
       def integer_expression?(expression)
@@ -481,14 +490,6 @@ module Spwgl
         channels = string.scan(/../).map { |part| part.to_i(16) / 255.0 }
         channels << 1.0 if channels.length == 3
         "vec4<f32>(#{channels.map { |value| float_literal(value) }.join(', ')})"
-      end
-
-      def builtin_function?(name)
-        %i[sin cos tan abs floor ceil length distance reflect clamp mix smoothstep].include?(name)
-      end
-
-      def float_builtin_function?(name)
-        %i[sin cos tan abs floor ceil clamp mix smoothstep].include?(name)
       end
 
       def float_literal(value)

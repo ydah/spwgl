@@ -17,13 +17,6 @@ module Spwgl
     TypeResult = Struct.new(:shader, :locals, :errors, :method_types, :node_types, :typed_shader, keyword_init: true)
 
     class TypeInference
-      ARITHMETIC_OPERATORS = %i[+ - * /].freeze
-      COMPARISON_OPERATORS = %i[< <= > >= == !=].freeze
-      UNARY_BUILTINS = %i[sin cos tan abs floor ceil].freeze
-      LENGTH_BUILTINS = %i[length].freeze
-      TWO_ARG_BUILTINS = %i[distance reflect].freeze
-      THREE_ARG_FLOAT_FUNCTIONS = %i[clamp mix smoothstep].freeze
-
       def self.infer_shader(shader)
         new(shader).infer
       end
@@ -138,7 +131,7 @@ module Spwgl
         return infer_power(node) if node.name == :**
         return infer_unary_minus(node) if node.name == :-@
         return infer_not(node) if node.name == :!
-        return infer_builtin_function(node) if node.receiver.nil? && builtin_function?(node.name)
+        return infer_global_function(node) if node.receiver.nil? && Builtins.global_function(node.name)
 
         if arithmetic_operator?(node.name)
           args = node.arguments&.arguments || []
@@ -155,35 +148,13 @@ module Spwgl
 
         receiver_type = node.receiver ? infer_expression(node.receiver) : nil
         args = node.arguments&.arguments || []
-        return infer_color_hex(node, args) if type_constant?(node.receiver, "Color") && node.name == :hex
+        class_function = Builtins.class_function(receiver_type, node.name) if type_constant?(node.receiver)
+        return infer_color_hex(node, args) if class_function&.fetch(:wgsl) == :color_hex
 
         argument_types = args.map { |arg| infer_expression(arg) }
 
-        if type_constant?(node.receiver)
-          handled = true
-          result = case [receiver_type, node.name]
-                   when ["Vec2", :new] then infer_constructor(node, "Vec2", argument_types, [%w[Float Float]])
-                   when ["Vec3", :new] then infer_constructor(node, "Vec3", argument_types, [%w[Float Float Float]])
-                   when ["Vec4", :new] then infer_constructor(node, "Vec4", argument_types, [%w[Float Float Float Float], %w[Vec3 Float]])
-                   when ["Mat3", :new] then infer_constructor(node, "Mat3", argument_types, [Array.new(9, "Float")])
-                   when ["Mat4", :new] then infer_constructor(node, "Mat4", argument_types, [Array.new(16, "Float")])
-                   when ["Color", :new] then infer_constructor(node, "Color", argument_types, [%w[Float Float Float Float], %w[Vec3 Float]])
-                   when ["Color", :rgb] then infer_constructor(node, "Color", argument_types, [%w[Float Float Float]])
-                   when ["Color", :rgba] then infer_constructor(node, "Color", argument_types, [%w[Float Float Float Float]])
-                   when ["Float", :max], ["Float", :min] then infer_constructor(node, "Float", argument_types, [%w[Float Float]])
-                   when ["Float", :clamp] then infer_constructor(node, "Float", argument_types, [%w[Float Float Float]])
-                   else
-                     handled = false
-                     nil
-                   end
-          return nil if handled && result.nil?
-          return result if result
-        end
-
-        if receiver_type == "Texture2D" && node.name == :sample
-          return "Color" if argument_types.length == 1 && argument_types.first == "Vec2"
-
-          return unknown(node, "Texture2D#sample expects one Vec2 argument")
+        if class_function
+          return infer_semantic_call(node, class_function, argument_types)
         end
 
         infer_instance_call(node, receiver_type, argument_types)
@@ -193,23 +164,8 @@ module Spwgl
         return nil if node.receiver && receiver_type.nil?
         return nil if argument_types.any?(&:nil?)
 
-        if node.name == :normalize && vector?(receiver_type)
-          return receiver_type if argument_types.empty?
-
-          return unknown(node, "#{receiver_type}#normalize expects no arguments")
-        end
-
-        if node.name == :dot && vector?(receiver_type)
-          return "Float" if argument_types.length == 1 && argument_types.first == receiver_type
-
-          return unknown(node, "#{receiver_type}#dot expects one #{receiver_type} argument")
-        end
-
-        if node.name == :cross && receiver_type == "Vec3"
-          return "Vec3" if argument_types.length == 1 && argument_types.first == "Vec3"
-
-          return unknown(node, "Vec3#cross expects one Vec3 argument")
-        end
+        semantic_method = Builtins.instance_method(receiver_type, node.name)
+        return infer_semantic_call(node, semantic_method, argument_types) if semantic_method
 
         if swizzle?(node.name)
           type = swizzle_type(receiver_type, node.name)
@@ -343,64 +299,27 @@ module Spwgl
         add_error(node, "cannot return #{type} from main (expected #{expected})") unless compatible?(expected, type)
       end
 
-      def infer_builtin_function(node)
+      def infer_global_function(node)
         args = node.arguments&.arguments || []
         types = args.map { |arg| infer_expression(arg) }
-        return infer_unary_builtin(node, types) if UNARY_BUILTINS.include?(node.name)
-        return infer_length_builtin(node, types) if LENGTH_BUILTINS.include?(node.name)
-        return infer_two_arg_builtin(node, types) if TWO_ARG_BUILTINS.include?(node.name)
-        return infer_fixed_arity_builtin(node, types, 3) if THREE_ARG_FLOAT_FUNCTIONS.include?(node.name)
-
-        unknown(node, "unsupported builtin function #{node.name}")
-      end
-
-      def infer_unary_builtin(node, types)
+        spec = Builtins.global_function(node.name)
+        result = Builtins.call_result(spec, types)
+        return result if result
         return nil if types.any?(&:nil?)
 
-        return builtin_numeric_result(types.first) if types.length == 1 && numeric?(types.first)
-        return types.first if types.length == 1 && vector?(types.first)
-
-        unknown(node, "#{node.name} expects one numeric or vector argument")
+        unknown(node, spec.fetch(:error))
       end
 
-      def infer_length_builtin(node, types)
+      def infer_semantic_call(node, spec, types)
+        result = Builtins.call_result(spec, types)
+        return result if result
         return nil if types.any?(&:nil?)
 
-        return "Float" if types.length == 1 && vector?(types.first)
-
-        unknown(node, "#{node.name} expects one vector argument")
-      end
-
-      def infer_two_arg_builtin(node, types)
-        return nil if types.any?(&:nil?)
-
-        return "Float" if node.name == :distance && types.length == 2 && types.first == types.last && vector?(types.first)
-        return types.first if node.name == :reflect && types.length == 2 && types.first == types.last && vector?(types.first)
-
-        unknown(node, "#{node.name} expects two compatible vector arguments")
-      end
-
-      def infer_fixed_arity_builtin(node, types, arity)
-        return nil if types.any?(&:nil?)
-
-        if types.length == arity && types.all? { |type| numeric?(type) }
-          return "Float"
+        if spec[:error]
+          unknown(node, spec.fetch(:error))
+        else
+          unknown(node, "#{node.name} expects #{Builtins.signature_description(spec)}, got (#{types.join(', ')})")
         end
-
-        if types.length == arity && vector?(types.first) && types.all? { |type| compatible?(types.first, type) }
-          return types.first
-        end
-
-        unknown(node, "#{node.name} expects #{arity} compatible arguments")
-      end
-
-      def infer_constructor(node, result_type, actual_types, signatures)
-        return nil if actual_types.any?(&:nil?)
-
-        return result_type if signatures.any? { |signature| signature_matches?(signature, actual_types) }
-
-        expected = signatures.map { |signature| "(#{signature.join(', ')})" }.join(" or ")
-        unknown(node, "#{node.name} expects #{expected}, got (#{actual_types.map { |type| type || 'unknown' }.join(', ')})")
       end
 
       def infer_color_hex(node, args)
@@ -416,15 +335,11 @@ module Spwgl
       end
 
       def arithmetic_operator?(name)
-        ARITHMETIC_OPERATORS.include?(name)
+        Builtins.arithmetic_operator?(name)
       end
 
       def comparison_operator?(name)
-        COMPARISON_OPERATORS.include?(name)
-      end
-
-      def builtin_function?(name)
-        UNARY_BUILTINS.include?(name) || LENGTH_BUILTINS.include?(name) || TWO_ARG_BUILTINS.include?(name) || THREE_ARG_FLOAT_FUNCTIONS.include?(name)
+        Builtins.comparison_operator?(name)
       end
 
       def type_constant?(node, expected = nil)
@@ -435,17 +350,11 @@ module Spwgl
       end
 
       def vector?(type)
-        %w[Vec2 Vec3 Vec4 Color].include?(type)
+        Builtins.vector_type?(type)
       end
 
       def numeric?(type)
-        %w[Float Int].include?(type)
-      end
-
-      def builtin_numeric_result(type)
-        return "Float" if numeric?(type)
-
-        nil
+        Builtins.numeric_type?(type)
       end
 
       def comparable?(left, right)
@@ -455,35 +364,15 @@ module Spwgl
       end
 
       def compatible?(expected, actual)
-        expected == actual || (expected == "Float" && actual == "Int") || (expected == "Color" && actual == "Vec4")
-      end
-
-      def signature_matches?(signature, actual_types)
-        return false unless signature.length == actual_types.length
-
-        signature.zip(actual_types).all? { |expected, actual| compatible?(expected, actual) }
+        Builtins.compatible?(expected, actual)
       end
 
       def swizzle?(name)
-        %i[x y z w xy xyz rgb rgba].include?(name)
+        Builtins::SWIZZLE_NAMES.include?(name)
       end
 
       def swizzle_type(receiver_type, name)
-        components = {
-          Vec2: %i[x y],
-          Vec3: %i[x y z],
-          Vec4: %i[x y z w r g b a],
-          Color: %i[r g b a x y z w]
-        }.fetch(receiver_type&.to_sym, [])
-        requested = name.to_s.chars.map(&:to_sym)
-        return nil unless requested.all? { |component| components.include?(component) }
-
-        case requested.length
-        when 1 then "Float"
-        when 2 then "Vec2"
-        when 3 then "Vec3"
-        when 4 then receiver_type == "Color" ? "Color" : "Vec4"
-        end
+        Builtins.swizzle_result(receiver_type, name)
       end
 
       def join_types(left, right)
@@ -510,14 +399,7 @@ module Spwgl
       end
 
       def candidate_suffix(receiver_type)
-        candidates = {
-          "Vec2" => " (candidates: normalize, dot, x, y, xy)",
-          "Vec3" => " (candidates: normalize, dot, cross, x, y, z, xy, xyz)",
-          "Vec4" => " (candidates: normalize, dot, x, y, z, w, xy, xyz, rgba)",
-          "Color" => " (candidates: rgb, rgba, x, y, z, w)",
-          "Texture2D" => " (candidates: sample)"
-        }
-        candidates.fetch(receiver_type, "")
+        Builtins.candidate_suffix(receiver_type)
       end
 
       def unknown(node, message)
