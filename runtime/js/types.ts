@@ -21,6 +21,14 @@ export interface SpwglMaterialConfig {
   readonly uniforms?: Readonly<Record<string, UniformValue>>;
 }
 
+export interface SpwglPostPassConfig {
+  readonly name?: string;
+  readonly pipeline?: "fullscreen_texture" | string;
+  readonly source?: "scene_color" | string;
+  readonly target?: "screen" | string;
+  readonly effect?: "scanlines" | string;
+}
+
 export interface SpwglAppConfig {
   readonly title?: string;
   readonly width?: number;
@@ -29,6 +37,7 @@ export interface SpwglAppConfig {
   readonly msaa?: boolean | number;
   readonly meshes?: readonly SpwglMeshConfig[];
   readonly materials?: readonly SpwglMaterialConfig[];
+  readonly post_passes?: readonly SpwglPostPassConfig[];
 }
 
 export interface SpwglRuntime {

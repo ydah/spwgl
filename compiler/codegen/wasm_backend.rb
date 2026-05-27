@@ -215,7 +215,7 @@ module Spwgl
           EM_JS(void, spwgl_configure, (int width, int height), {
             const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
-            runtime.configure({ title: #{JSON.generate(metadata.title)}, width, height, msaa: #{JSON.generate(metadata.msaa)}, meshes: #{JSON.generate(mesh_configs(metadata))}, materials: #{JSON.generate(material_configs(metadata))} });
+            runtime.configure({ title: #{JSON.generate(metadata.title)}, width, height, msaa: #{JSON.generate(metadata.msaa)}, meshes: #{JSON.generate(mesh_configs(metadata))}, materials: #{JSON.generate(material_configs(metadata))}, post_passes: #{JSON.generate(post_pass_configs(metadata))} });
           });
 
           EM_JS(void, spwgl_begin_frame, (void), {
@@ -295,7 +295,8 @@ module Spwgl
           kind: metadata.kind,
           msaa: metadata.msaa,
           meshes: mesh_configs(metadata),
-          materials: material_configs(metadata)
+          materials: material_configs(metadata),
+          post_passes: post_pass_configs(metadata)
         }
       end
 
@@ -318,6 +319,18 @@ module Spwgl
             fragment: material.fragment,
             fragment_raw: material.fragment_raw,
             uniforms: material.uniforms.empty? ? nil : material.uniforms
+          }.compact
+        end
+      end
+
+      def post_pass_configs(metadata)
+        metadata.post_passes.map do |pass|
+          {
+            name: pass.name,
+            pipeline: pass.pipeline,
+            source: pass.source,
+            target: pass.target,
+            effect: pass.effect
           }.compact
         end
       end

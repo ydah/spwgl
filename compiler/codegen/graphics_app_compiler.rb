@@ -10,11 +10,12 @@ module Spwgl
     GraphicsLine = Struct.new(:x1, :y1, :x2, :y2, :width, :color, keyword_init: true)
     GraphicsMaterial = Struct.new(:vertex, :fragment, :fragment_raw, :uniforms, :line, :column, :source_path, keyword_init: true)
     GraphicsMesh = Struct.new(:kind, :positions, :indices, :normals, :uvs, :line, :column, :source_path, keyword_init: true)
+    GraphicsPostPass = Struct.new(:name, :pipeline, :source, :target, :effect, keyword_init: true)
     GraphicsState = Struct.new(:name, :initial, keyword_init: true)
     GraphicsExpression = Struct.new(:js, :c, keyword_init: true)
     GraphicsUpdate = Struct.new(:name, :expression, keyword_init: true)
     GraphicsDiagnostic = Struct.new(:message, :line, :column, :source_path, keyword_init: true)
-    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :meshes, :states, :updates, :kind, :msaa, :diagnostics, keyword_init: true)
+    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :meshes, :post_passes, :states, :updates, :kind, :msaa, :diagnostics, keyword_init: true)
 
     class GraphicsAppCompiler
       class NotGraphicsApp < StandardError; end
@@ -56,6 +57,7 @@ module Spwgl
         states = setup_states(app_class)
         state_names = states.map(&:name)
         updates = update_assignments(app_class, state_names)
+        kind = run_kind(run_call) || app_kind(app_class, input_path, materials, meshes)
         GraphicsPlan.new(
           title: run_title(run_call) || File.basename(input_path),
           width: run_integer(run_call, :width) || 800,
@@ -66,9 +68,10 @@ module Spwgl
           lines: draw_commands(app_class, :draw_line, state_names),
           materials: materials,
           meshes: meshes,
+          post_passes: post_passes(kind),
           states: states,
           updates: updates,
-          kind: run_kind(run_call) || app_kind(app_class, input_path, materials, meshes),
+          kind: kind,
           msaa: run_msaa(run_call),
           diagnostics: @diagnostics
         )
@@ -304,6 +307,20 @@ module Spwgl
         return "cube" if has_mesh
 
         nil
+      end
+
+      def post_passes(kind)
+        return [] unless kind == "post"
+
+        [
+          GraphicsPostPass.new(
+            name: "post_composite",
+            pipeline: "fullscreen_texture",
+            source: "scene_color",
+            target: "screen",
+            effect: "scanlines"
+          )
+        ]
       end
 
       def setup_states(app_class)

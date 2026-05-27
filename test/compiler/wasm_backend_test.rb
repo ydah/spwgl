@@ -192,6 +192,24 @@ class WasmBackendTest < Minitest::Test
     end
   end
 
+  def test_graphics_js_fallback_exports_post_pass_config
+    Dir.mktmpdir do |dir|
+      input = File.join(dir, "app.rb")
+      dist = File.join(dir, "dist")
+      File.write(input, <<~RUBY)
+        class Demo < Spwgl::App
+        end
+
+        Spwgl.run(Demo, kind: "post")
+      RUBY
+
+      NoToolchainBackend.new(root: dir).build(input, dist)
+      app_js = File.read(File.join(dist, "app.js"))
+
+      assert_includes app_js, '"post_passes":[{"name":"post_composite","pipeline":"fullscreen_texture","source":"scene_color","target":"screen","effect":"scanlines"}]'
+    end
+  end
+
   def test_build_accepts_precompiled_graphics_metadata
     Dir.mktmpdir do |dir|
       input = File.join(dir, "app.rb")

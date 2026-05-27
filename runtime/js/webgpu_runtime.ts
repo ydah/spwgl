@@ -7,6 +7,7 @@ import type {
   SpwglAppKind,
   SpwglMaterialConfig,
   SpwglMeshConfig,
+  SpwglPostPassConfig,
   SpwglRuntime,
   UniformValue
 } from "./types";
@@ -143,6 +144,8 @@ interface LoadedTexture {
   readonly width: number;
   readonly height: number;
 }
+
+type RuntimePostPassConfig = SpwglPostPassConfig;
 
 interface CubeFrame {
   readonly phong: boolean;
@@ -314,6 +317,7 @@ class Runtime implements SpwglRuntime {
   private height: number;
   private materials: RuntimeMaterialConfig[];
   private meshes: SpwglMeshConfig[];
+  private postPasses: RuntimePostPassConfig[];
   private readonly materialResources: Map<string, MaterialUniformResource>;
   private readonly materialTextureResources: Map<string, MaterialTextureResource>;
   private readonly materialPipelines: Map<number, GPURenderPipeline>;
@@ -324,6 +328,11 @@ class Runtime implements SpwglRuntime {
   private depthView: GPUTextureView | null;
   private msaaTexture: GPUTexture | null;
   private msaaView: GPUTextureView | null;
+  private postSceneTexture: GPUTexture | null;
+  private postSceneView: GPUTextureView | null;
+  private postMsaaTexture: GPUTexture | null;
+  private postMsaaView: GPUTextureView | null;
+  private postBindGroup: GPUBindGroup | null;
   private sampleCount: 1 | 4;
   private clearColor: RgbaTuple;
   private rects: RectCommand[];
@@ -355,6 +364,8 @@ class Runtime implements SpwglRuntime {
   private readonly rectUnitBuffer: GPUBuffer;
   private pipeline: GPURenderPipeline;
   private imagePipeline: GPURenderPipeline;
+  private postPipeline: GPURenderPipeline;
+  private postSampler: GPUSampler;
   private cubePipeline: GPURenderPipeline;
   private cubeBuffer: GPUBuffer;
   private cubeVertexCount: number;
@@ -377,6 +388,7 @@ class Runtime implements SpwglRuntime {
     this.height = 600;
     this.materials = [];
     this.meshes = [];
+    this.postPasses = [];
     this.materialResources = new Map();
     this.materialTextureResources = new Map();
     this.materialPipelines = new Map();
@@ -387,6 +399,11 @@ class Runtime implements SpwglRuntime {
     this.depthView = null;
     this.msaaTexture = null;
     this.msaaView = null;
+    this.postSceneTexture = null;
+    this.postSceneView = null;
+    this.postMsaaTexture = null;
+    this.postMsaaView = null;
+    this.postBindGroup = null;
     this.sampleCount = 1;
     this.clearColor = [0, 0, 0, 1];
     this.rects = [];
@@ -418,6 +435,11 @@ class Runtime implements SpwglRuntime {
     this.rectUnitBuffer = this.createRectUnitBuffer();
     this.pipeline = this.createShapePipeline();
     this.imagePipeline = this.createImagePipeline();
+    this.postPipeline = this.createPostPipeline();
+    this.postSampler = this.device.createSampler({
+      magFilter: "linear",
+      minFilter: "linear"
+    });
     this.cubePipeline = this.createCubePipeline();
     this.cubeBuffer = this.createCubeBuffer();
     this.cubeVertexCount = 36;
@@ -461,6 +483,7 @@ class Runtime implements SpwglRuntime {
       ? config.materials.map((material) => ({ ...material, uniforms: { ...(material.uniforms || {}) } }))
       : [];
     this.meshes = Array.isArray(config.meshes) ? [...config.meshes] : [];
+    this.postPasses = Array.isArray(config.post_passes) ? [...config.post_passes] : [];
     this.prepareMeshResources();
     this.reportMaterialShaderDiagnostics();
     this.prepareMaterialResources();
@@ -468,6 +491,7 @@ class Runtime implements SpwglRuntime {
     this.canvas.style.width = `${this.width}px`;
     this.canvas.style.height = `${this.height}px`;
     this.resizeCanvas();
+    if (this.postPasses.length > 0) this.ensurePostResources();
   }
 
   sampleCountFromConfig(value: boolean | number | undefined): 1 | 4 {
@@ -485,10 +509,17 @@ class Runtime implements SpwglRuntime {
     this.cubeBindGroup = this.createCubeBindGroup();
     this.depthTexture?.destroy();
     this.msaaTexture?.destroy();
+    this.postSceneTexture?.destroy();
+    this.postMsaaTexture?.destroy();
     this.depthTexture = null;
     this.depthView = null;
     this.msaaTexture = null;
     this.msaaView = null;
+    this.postSceneTexture = null;
+    this.postSceneView = null;
+    this.postMsaaTexture = null;
+    this.postMsaaView = null;
+    this.postBindGroup = null;
   }
 
   shaderManifestEntry(className: string | undefined): ShaderManifestEntry | null {
@@ -875,6 +906,7 @@ class Runtime implements SpwglRuntime {
     this.context.configure({ device: this.device, format: this.format, alphaMode: "premultiplied" });
     this.createMsaaTexture(pixelWidth, pixelHeight);
     this.createDepthTexture(pixelWidth, pixelHeight);
+    if (this.postPasses.length > 0) this.createPostResources(pixelWidth, pixelHeight);
   }
 
   createMsaaTexture(width: number, height: number): void {
@@ -901,6 +933,43 @@ class Runtime implements SpwglRuntime {
       usage: GPUTextureUsage.RENDER_ATTACHMENT
     });
     this.depthView = this.depthTexture.createView();
+  }
+
+  createPostResources(width: number, height: number): void {
+    this.postSceneTexture?.destroy();
+    this.postMsaaTexture?.destroy();
+    this.postSceneTexture = this.device.createTexture({
+      size: [width, height],
+      format: this.format,
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
+    });
+    this.postSceneView = this.postSceneTexture.createView();
+    this.postMsaaTexture = null;
+    this.postMsaaView = null;
+    if (this.sampleCount > 1) {
+      this.postMsaaTexture = this.device.createTexture({
+        size: [width, height],
+        sampleCount: this.sampleCount,
+        format: this.format,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT
+      });
+      this.postMsaaView = this.postMsaaTexture.createView();
+    }
+    const sceneView = this.postSceneView;
+    if (!sceneView) return;
+    this.postBindGroup = this.device.createBindGroup({
+      layout: this.postPipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: sceneView },
+        { binding: 1, resource: this.postSampler }
+      ]
+    });
+  }
+
+  ensurePostResources(): void {
+    if (!this.postSceneView || !this.postBindGroup) {
+      this.createPostResources(Math.max(1, this.canvas.width), Math.max(1, this.canvas.height));
+    }
   }
 
   beginFrame(color: ColorInput): void {
@@ -1182,8 +1251,27 @@ class Runtime implements SpwglRuntime {
     const encoder = this.device.createCommandEncoder();
     if (this.sampleCount > 1 && !this.msaaView) this.createMsaaTexture(this.canvas.width, this.canvas.height);
     const currentTextureView = this.context.getCurrentTexture().createView();
+    const postEnabled = this.postPasses.length > 0;
+    if (postEnabled) this.ensurePostResources();
+    const colorView = postEnabled
+      ? (this.sampleCount > 1 ? this.postMsaaView || this.postSceneView || currentTextureView : this.postSceneView || currentTextureView)
+      : (this.sampleCount > 1 ? this.msaaView || currentTextureView : currentTextureView);
+    const resolveTarget = postEnabled
+      ? (this.sampleCount > 1 ? this.postSceneView || currentTextureView : undefined)
+      : (this.sampleCount > 1 ? currentTextureView : undefined);
+
+    const pass = encoder.beginRenderPass(this.scenePassDescriptor(colorView, resolveTarget));
+    this.renderScene(pass);
+    pass.end();
+    if (postEnabled) this.renderPostPasses(encoder, currentTextureView);
+    this.device.queue.submit([encoder.finish()]);
+    this.cube = null;
+    this.pressedKeys.clear();
+  }
+
+  scenePassDescriptor(colorView: GPUTextureView, resolveTarget?: GPUTextureView): GPURenderPassDescriptor {
     const colorAttachment: GPURenderPassColorAttachment = {
-      view: this.sampleCount > 1 ? this.msaaView || currentTextureView : currentTextureView,
+      view: colorView,
       clearValue: {
         r: this.clearColor[0],
         g: this.clearColor[1],
@@ -1193,9 +1281,7 @@ class Runtime implements SpwglRuntime {
       loadOp: "clear",
       storeOp: "store"
     };
-    if (this.sampleCount > 1 && this.msaaView) {
-      colorAttachment.resolveTarget = currentTextureView;
-    }
+    if (resolveTarget) colorAttachment.resolveTarget = resolveTarget;
     const passDescriptor: GPURenderPassDescriptor = {
       colorAttachments: [colorAttachment]
     };
@@ -1207,8 +1293,10 @@ class Runtime implements SpwglRuntime {
         depthStoreOp: "store"
       };
     }
-    const pass = encoder.beginRenderPass(passDescriptor);
+    return passDescriptor;
+  }
 
+  renderScene(pass: GPURenderPassEncoder): void {
     if (this.rects.length > 0) {
       const instances = this.rectInstanceData();
       const buffer = this.ensureRectInstanceBuffer(instances.byteLength);
@@ -1261,11 +1349,73 @@ class Runtime implements SpwglRuntime {
       pass.setVertexBuffer(0, this.cubeBuffer);
       pass.draw(this.cubeVertexCount);
     }
+  }
 
+  renderPostPasses(encoder: GPUCommandEncoder, currentTextureView: GPUTextureView): void {
+    if (!this.postBindGroup) return;
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [{
+        view: currentTextureView,
+        clearValue: { r: 0, g: 0, b: 0, a: 1 },
+        loadOp: "clear",
+        storeOp: "store"
+      }]
+    });
+    pass.setPipeline(this.postPipeline);
+    pass.setBindGroup(0, this.postBindGroup);
+    pass.draw(3);
     pass.end();
-    this.device.queue.submit([encoder.finish()]);
-    this.cube = null;
-    this.pressedKeys.clear();
+  }
+
+  createPostPipeline(): GPURenderPipeline {
+    const shader = this.device.createShaderModule({
+      code: `
+        struct VertexOut {
+          @builtin(position) position: vec4<f32>,
+          @location(0) uv: vec2<f32>,
+        };
+
+        @group(0) @binding(0) var scene_color: texture_2d<f32>;
+        @group(0) @binding(1) var scene_sampler: sampler;
+
+        @vertex
+        fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOut {
+          let positions = array<vec2<f32>, 3>(
+            vec2<f32>(-1.0, -3.0),
+            vec2<f32>(-1.0, 1.0),
+            vec2<f32>(3.0, 1.0)
+          );
+          let position = positions[vertex_index];
+          var out: VertexOut;
+          out.position = vec4<f32>(position, 0.0, 1.0);
+          out.uv = vec2<f32>(position.x * 0.5 + 0.5, 0.5 - position.y * 0.5);
+          return out;
+        }
+
+        @fragment
+        fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+          let color = textureSample(scene_color, scene_sampler, in.uv);
+          let center = in.uv - vec2<f32>(0.5, 0.5);
+          let vignette = 1.0 - clamp(dot(center, center) * 1.1, 0.0, 0.35);
+          let scanline = 0.94 + 0.06 * sin(in.position.y * 0.85);
+          return vec4<f32>(color.rgb * vignette * scanline, color.a);
+        }
+      `
+    });
+
+    return this.device.createRenderPipeline({
+      layout: "auto",
+      vertex: {
+        module: shader,
+        entryPoint: "vs_main"
+      },
+      fragment: {
+        module: shader,
+        entryPoint: "fs_main",
+        targets: [{ format: this.format }]
+      },
+      primitive: { topology: "triangle-list" }
+    });
   }
 
   createRectPipeline(): GPURenderPipeline {

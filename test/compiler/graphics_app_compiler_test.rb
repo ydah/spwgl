@@ -348,6 +348,23 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_equal "sprites", plan.kind
   end
 
+  def test_post_kind_adds_texture_pass_ir
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+      end
+
+      Spwgl.run(Demo, kind: "post")
+    RUBY
+
+    pass = plan.post_passes.first
+    assert_equal "post", plan.kind
+    assert_equal "post_composite", pass.name
+    assert_equal "fullscreen_texture", pass.pipeline
+    assert_equal "scene_color", pass.source
+    assert_equal "screen", pass.target
+    assert_equal "scanlines", pass.effect
+  end
+
   def test_extracts_optional_msaa_config
     plan = compile(<<~RUBY)
       class Demo < Spwgl::App
