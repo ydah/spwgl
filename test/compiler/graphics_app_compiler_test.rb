@@ -478,6 +478,26 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_empty plan.diagnostics
   end
 
+  def test_unrolls_literal_times_loops_in_draw_commands
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+        def draw
+          3.times do |i|
+            x = i * 10
+            Canvas2D.draw_rect(x, 20, 5, 6, color: Color.green)
+          end
+        end
+      end
+
+      Spwgl.run(Demo)
+    RUBY
+
+    assert_equal [0, 10, 20], plan.rects.map(&:x)
+    assert_equal [20, 20, 20], plan.rects.map(&:y)
+    assert_equal [[0.0, 1.0, 0.0, 1.0]], plan.rects.map(&:color).uniq
+    assert_empty plan.diagnostics
+  end
+
   def test_reports_update_state_without_setup_initial_value
     plan = compile(<<~RUBY)
       class Demo < Spwgl::App

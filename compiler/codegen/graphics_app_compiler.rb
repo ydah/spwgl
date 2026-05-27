@@ -168,16 +168,54 @@ module Spwgl
 
         nodes = []
         locals = draw_locals(draw, state_names)
-        walk(draw.body) do |node|
+        each_draw_command_node(statement_nodes(draw.body), locals, state_names) do |node, scoped_locals|
           next unless node.is_a?(Prism::CallNode)
           next unless node.name == name
           next unless const_path(node.receiver) == "Canvas2D"
 
-          command = command_from_call(node, locals, state_names)
+          command = command_from_call(node, scoped_locals, state_names)
           add_diagnostic(node, "unsupported Canvas2D.#{name} arguments") unless command
           nodes << command
         end
         nodes.compact
+      end
+
+      def each_draw_command_node(nodes, locals, state_names, &block)
+        scoped_locals = locals.dup
+        nodes.each do |node|
+          if node.is_a?(Prism::LocalVariableWriteNode)
+            value = draw_local_value(node.value, scoped_locals, state_names)
+            scoped_locals[node.name.to_sym] = value if value
+            next
+          end
+
+          if times_loop?(node)
+            each_times_loop_iteration(node, scoped_locals, state_names, &block)
+            next
+          end
+
+          yield node, scoped_locals
+        end
+      end
+
+      def each_times_loop_iteration(node, locals, state_names, &block)
+        count = numeric_value(node.receiver, locals)
+        return unless count.is_a?(Integer) && count >= 0
+
+        parameter = times_loop_parameter(node)
+        count.times do |index|
+          iteration_locals = locals.dup
+          iteration_locals[parameter] = index if parameter
+          each_draw_command_node(statement_nodes(node.block.body), iteration_locals, state_names, &block)
+        end
+      end
+
+      def times_loop?(node)
+        node.is_a?(Prism::CallNode) && node.name == :times && node.block
+      end
+
+      def times_loop_parameter(node)
+        node.block.parameters&.parameters&.requireds&.first&.name&.to_sym
       end
 
       def command_from_call(node, locals, state_names)
@@ -623,12 +661,16 @@ module Spwgl
         statement_nodes(draw.body).each do |node|
           next unless node.is_a?(Prism::LocalVariableWriteNode)
 
-          value = static_value(node.value, locals) ||
-                  vec2_value(node.value, locals, state_names: state_names) ||
-                  numeric_or_state_expression(node.value, locals, state_names: state_names)
+          value = draw_local_value(node.value, locals, state_names)
           locals[node.name.to_sym] = value if value
         end
         locals
+      end
+
+      def draw_local_value(node, locals, state_names)
+        static_value(node, locals) ||
+          vec2_value(node, locals, state_names: state_names) ||
+          numeric_or_state_expression(node, locals, state_names: state_names)
       end
 
       def mesh_locals(body)
