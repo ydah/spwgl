@@ -68,6 +68,11 @@ interface MaterialShaders {
   readonly fragment: ShaderManifestEntry | null;
 }
 
+interface MaterialFragmentShader {
+  readonly module: GPUShaderModule;
+  readonly entryPoint: string;
+}
+
 type RuntimeMaterialConfig = Omit<SpwglMaterialConfig, "uniforms"> & {
   uniforms?: Record<string, UniformValue | undefined>;
 };
@@ -307,6 +312,7 @@ class Runtime implements SpwglRuntime {
   private readonly materialTextureResources: Map<string, MaterialTextureResource>;
   private readonly materialPipelines: Map<number, GPURenderPipeline>;
   private readonly materialBindGroups: Map<number, GPUBindGroup>;
+  private readonly rawFragmentModules: Map<string, GPUShaderModule>;
   private depthTexture: GPUTexture | null;
   private depthView: GPUTextureView | null;
   private msaaTexture: GPUTexture | null;
@@ -368,6 +374,7 @@ class Runtime implements SpwglRuntime {
     this.materialTextureResources = new Map();
     this.materialPipelines = new Map();
     this.materialBindGroups = new Map();
+    this.rawFragmentModules = new Map();
     this.depthTexture = null;
     this.depthView = null;
     this.msaaTexture = null;
@@ -494,7 +501,7 @@ class Runtime implements SpwglRuntime {
     for (const material of this.materials) {
       const shaders = this.materialShaders(material);
       if (material.vertex && !shaders.vertex) missing.push(`vertex ${material.vertex}`);
-      if (material.fragment && !shaders.fragment) missing.push(`fragment ${material.fragment}`);
+      if (material.fragment && !material.fragment_raw && !shaders.fragment) missing.push(`fragment ${material.fragment}`);
     }
     if (missing.length > 0) showOverlay(runtimeOverlay, `Material shader not found:\n${missing.join("\n")}`);
   }
@@ -563,7 +570,9 @@ class Runtime implements SpwglRuntime {
     if (!this.generatedShaders.module) return null;
 
     const shaders = this.materialShaders(material);
-    if (!shaders.vertex || !shaders.fragment) return null;
+    if (!shaders.vertex) return null;
+    const fragmentShader = this.materialFragmentShader(material, shaders.fragment);
+    if (!fragmentShader) return null;
     if (!this.cubeVertexLayoutSupports(shaders.vertex)) return null;
     if (!this.materialBindGroupEntries(materialIndex, shaders)) return null;
 
@@ -576,8 +585,8 @@ class Runtime implements SpwglRuntime {
           buffers: [this.cubeVertexBufferLayout(shaders.vertex.inputs)]
         },
         fragment: {
-          module: this.generatedShaders.module,
-          entryPoint: shaders.fragment.entry,
+          module: fragmentShader.module,
+          entryPoint: fragmentShader.entryPoint,
           targets: [{ format: this.format }]
         },
         primitive: { topology: "triangle-list", cullMode: "back" },
@@ -592,6 +601,38 @@ class Runtime implements SpwglRuntime {
       showOverlay(runtimeOverlay, error instanceof Error ? error.message : "failed to create generated material pipeline");
       return null;
     }
+  }
+
+  materialFragmentShader(
+    material: RuntimeMaterialConfig,
+    fragment: ShaderManifestEntry | null
+  ): MaterialFragmentShader | null {
+    if (fragment) {
+      return { module: this.generatedShaders.module as GPUShaderModule, entryPoint: fragment.entry };
+    }
+    if (!material.fragment_raw) return null;
+
+    return {
+      module: this.rawFragmentModule(material.fragment_raw),
+      entryPoint: "fs_main"
+    };
+  }
+
+  rawFragmentModule(source: string): GPUShaderModule {
+    const cached = this.rawFragmentModules.get(source);
+    if (cached) return cached;
+
+    const module = this.device.createShaderModule({ code: source });
+    this.rawFragmentModules.set(source, module);
+    module.getCompilationInfo().then((info) => {
+      const errors = info.messages.filter((message) => message.type === "error");
+      if (errors.length > 0) {
+        showOverlay(runtimeOverlay, `Raw fragment shader diagnostics:\n${errors.map((message) => message.message).join("\n")}`);
+      }
+    }).catch((error) => {
+      showOverlay(runtimeOverlay, error instanceof Error ? error.message : String(error));
+    });
+    return module;
   }
 
   cubeVertexLayoutSupports(vertexShader: ShaderManifestEntry): boolean {
