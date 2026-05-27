@@ -6,8 +6,8 @@ module Spwgl
       Source = Struct.new(:path, :line, :column, keyword_init: true)
       Parameter = Struct.new(:name, :type, :source_node, :source, keyword_init: true)
       Expression = Struct.new(:kind, :type, :source_node, :source, :value, :name, :receiver, :arguments, :left, :right, :body, keyword_init: true)
-      Statement = Struct.new(:kind, :type, :source_node, :source, :name, :expression, :predicate, :then_body, :else_body, keyword_init: true)
-      Method = Struct.new(:name, :parameters, :body, :return_type, :assignment_counts, :source_node, :source, keyword_init: true)
+      Statement = Struct.new(:kind, :type, :source_node, :source, :name, :local_write_kind, :expression, :predicate, :then_body, :else_body, keyword_init: true)
+      Method = Struct.new(:name, :parameters, :body, :return_type, :source_node, :source, keyword_init: true)
       Shader = Struct.new(:source_shader, :methods, keyword_init: true)
 
       class Builder
@@ -32,12 +32,13 @@ module Spwgl
 
         def build_method(method)
           method_type = @method_types[method.name] || {}
+          local_write_counts = assignment_counts(method.body)
+          local_write_state = {}
           Method.new(
             name: method.name,
             parameters: build_parameters(method, method_type.fetch(:args, [])),
-            body: statement_nodes(method.body).map { |node| build_statement(node) },
+            body: build_statements(method.body, local_write_counts, local_write_state),
             return_type: method_type[:return],
-            assignment_counts: assignment_counts(method.body),
             source_node: method,
             source: source(method)
           )
@@ -54,15 +55,21 @@ module Spwgl
           end
         end
 
-        def build_statement(node)
+        def build_statements(statements, local_write_counts, local_write_state)
+          statement_nodes(statements).map { |node| build_statement(node, local_write_counts, local_write_state) }
+        end
+
+        def build_statement(node, local_write_counts, local_write_state)
           case node
           when Prism::LocalVariableWriteNode
+            name = node.name.to_sym
             Statement.new(
               kind: :local_write,
               type: node_type(node) || node_type(node.value),
               source_node: node,
               source: source(node),
-              name: node.name.to_sym,
+              name: name,
+              local_write_kind: local_write_kind(name, local_write_counts, local_write_state),
               expression: build_expression(node.value)
             )
           when Prism::ReturnNode
@@ -81,8 +88,8 @@ module Spwgl
               source_node: node,
               source: source(node),
               predicate: build_expression(node.predicate),
-              then_body: statement_nodes(node.statements).map { |child| build_statement(child) },
-              else_body: build_else(node.subsequent)
+              then_body: build_statements(node.statements, local_write_counts, local_write_state),
+              else_body: build_else(node.subsequent, local_write_counts, local_write_state)
             )
           else
             expression = build_expression(node)
@@ -140,12 +147,12 @@ module Spwgl
           end
         end
 
-        def build_else(node)
+        def build_else(node, local_write_counts, local_write_state)
           case node
           when Prism::ElseNode
-            statement_nodes(node.statements).map { |child| build_statement(child) }
+            build_statements(node.statements, local_write_counts, local_write_state)
           when Prism::IfNode
-            [build_statement(node)]
+            [build_statement(node, local_write_counts, local_write_state)]
           else
             []
           end
@@ -160,6 +167,14 @@ module Spwgl
             counts[node.name.to_sym] += 1
           end
           counts
+        end
+
+        def local_write_kind(name, counts, state)
+          return nil if output_name?(name) || name == :gl_position
+          return :assign if state[name]
+
+          state[name] = true
+          counts[name] && counts[name] > 1 ? :var : :let
         end
 
         def output_name?(name)

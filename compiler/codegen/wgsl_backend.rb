@@ -99,9 +99,7 @@ module Spwgl
             "#{wgsl_ident(param.name)}: #{Analyzer::Builtins.wgsl_type(param.type)}"
           end.join(", ")
           lines = ["fn #{helper_name(method.name)}(#{typed_params}) -> #{Analyzer::Builtins.wgsl_type(typed_method.return_type)} {"]
-          with_method_context(typed_method) do
-            lines.concat(generate_function_body(typed_method))
-          end
+          lines.concat(generate_function_body(typed_method))
           lines << "}"
           lines.join("\n")
         end.join("\n\n")
@@ -155,7 +153,7 @@ module Spwgl
         return_type = entry_return_type(shader)
         lines = [stage_attr, "fn #{entry_name(shader)}(#{params}) -> #{return_type} {"]
         lines << "  var out: #{output_type(shader)};" if struct_return?(shader)
-        body = with_method_context(typed_main) { generate_body(typed_main) }
+        body = generate_body(typed_main)
         lines.concat(body)
         unless body.any? { |line| line.strip.start_with?("return ") }
           lines << (struct_return?(shader) ? "  return out;" : "  return vec4<f32>(0.0, 0.0, 0.0, 1.0);")
@@ -190,7 +188,7 @@ module Spwgl
         elsif name == :gl_position
           ["  out.position = #{expr};"]
         else
-          [local_write_statement(name, expr)]
+          [local_write_statement(statement, expr)]
         end
       end
 
@@ -324,14 +322,16 @@ module Spwgl
         @shader.outputs.map { |decl| decl.name.to_sym }
       end
 
-      def local_write_statement(name, expr)
-        if @emitted_locals[name]
-          return "  #{wgsl_ident(name)} = #{expr};"
+      def local_write_statement(statement, expr)
+        name = statement.name.to_sym
+        case statement.local_write_kind
+        when :let, :var
+          "  #{statement.local_write_kind} #{wgsl_ident(name)} = #{expr};"
+        when :assign
+          "  #{wgsl_ident(name)} = #{expr};"
+        else
+          raise UnsupportedExpressionError, "typed IR did not classify local write #{name}"
         end
-
-        @emitted_locals[name] = true
-        keyword = @assignment_counts[name] && @assignment_counts[name] > 1 ? "var" : "let"
-        "  #{keyword} #{wgsl_ident(name)} = #{expr};"
       end
 
       def in_scope_name?(name)
@@ -431,17 +431,6 @@ module Spwgl
 
       def typed_method(name)
         @typed_shader&.methods&.find { |method| method.name == name }
-      end
-
-      def with_method_context(method)
-        previous_counts = @assignment_counts
-        previous_emitted = @emitted_locals
-        @assignment_counts = method&.assignment_counts || {}
-        @emitted_locals = {}
-        yield
-      ensure
-        @assignment_counts = previous_counts
-        @emitted_locals = previous_emitted
       end
 
       def float_args(expression)

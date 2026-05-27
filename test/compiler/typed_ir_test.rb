@@ -38,6 +38,7 @@ class TypedIRTest < Minitest::Test
     assert_equal :local_write, shade_write.kind
     assert_equal :shade, shade_write.name
     assert_equal "Float", shade_write.type
+    assert_equal :let, shade_write.local_write_kind
     assert_equal 6, shade_write.source.line
     assert_equal "shader.rb", File.basename(shade_write.source.path)
 
@@ -50,6 +51,7 @@ class TypedIRTest < Minitest::Test
     color_write = main.body.fetch(1)
     assert_equal :local_write, color_write.kind
     assert_equal :color, color_write.name
+    assert_nil color_write.local_write_kind
     assert_equal :call, color_write.expression.kind
     assert_equal :rgb, color_write.expression.name
     assert_equal "Color", color_write.expression.type
@@ -57,9 +59,31 @@ class TypedIRTest < Minitest::Test
     assert_equal "Float", helper.return_type
     assert_equal [:v], helper.parameters.map(&:name)
     assert_equal ["Float"], helper.parameters.map(&:type)
-    assert_equal 1, helper.assignment_counts[:doubled]
+    assert_equal :let, helper.body.first.local_write_kind
     assert_equal :return, helper.body.last.kind
     assert_equal "Float", helper.body.last.expression.type
+  end
+
+  def test_marks_reassigned_local_write_kinds
+    shader = extract_shader(<<~RUBY)
+      class ReassignFS < Spwgl::FragmentShader
+        fs_out :color, Color
+
+        def main
+          pulse = 0.0
+          pulse = 1.0
+          color = Color.rgba(pulse, pulse, pulse, 1.0)
+        end
+      end
+    RUBY
+
+    result = Spwgl::Analyzer::TypeInference.infer_shader(shader)
+
+    assert_empty result.errors
+    main = result.typed_shader.methods.find { |method| method.name == :main }
+    writes = main.body
+
+    assert_equal [:var, :assign, nil], writes.map(&:local_write_kind)
   end
 
   def test_preserves_color_hex_string_literal
