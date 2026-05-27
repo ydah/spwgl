@@ -35,6 +35,7 @@ e2e:
 	@node test/e2e/render_smoke.mjs examples/05_phong_shading/app.rb
 	@node test/e2e/render_smoke.mjs examples/09_textured_triangle/app.rb
 	@node test/e2e/render_smoke.mjs examples/10_raw_fragment/app.rb
+	@node test/e2e/webgpu_unavailable.mjs
 
 benchmark:
 	@node test/e2e/sprite_benchmark.mjs
