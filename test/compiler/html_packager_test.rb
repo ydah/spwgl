@@ -21,6 +21,13 @@ class HTMLPackagerTest < Minitest::Test
       assert_includes runtime, 'stepMode: "instance"'
       assert_includes runtime, "pass.draw(6, this.rects.length)"
       assert_includes runtime, "createRectUnitBuffer()"
+      assert_includes runtime, "this.spritePipeline = this.createSpritePipeline()"
+      assert_includes runtime, "this.spriteAtlasTexture = this.createSpriteAtlasTexture()"
+      assert_includes runtime, "this.spriteAtlasBindGroup = this.createSpriteAtlasBindGroup()"
+      assert_includes runtime, "ensureSpriteInstanceBuffer(instances.byteLength)"
+      assert_includes runtime, "textureSample(sprite_atlas, sprite_sampler, in.uv)"
+      assert_includes runtime, "pass.draw(6, this.sprites.length)"
+      refute_includes runtime, "this.drawRect(sprite.x, sprite.y, sprite.s, sprite.s"
     end
   end
 

@@ -172,7 +172,8 @@ interface SpriteState {
   x: number;
   y: number;
   s: number;
-  c: string;
+  frame: number;
+  speed: number;
 }
 
 interface ParticleState {
@@ -345,6 +346,8 @@ class Runtime implements SpwglRuntime {
   private imageRects: ImageCommand[];
   private rectInstanceBuffer: GPUBuffer | null;
   private rectInstanceBufferCapacity: number;
+  private spriteInstanceBuffer: GPUBuffer | null;
+  private spriteInstanceBufferCapacity: number;
   private rectBuffer: GPUBuffer | null;
   private rectBufferCapacity: number;
   private imageBuffer: GPUBuffer | null;
@@ -358,6 +361,7 @@ class Runtime implements SpwglRuntime {
   private touches: TouchState[];
   private pong: PongState | null;
   private sprites: SpriteState[];
+  private spriteFrame: boolean;
   private particles: ParticleState[];
   private voxelInstances: VoxelInstance[];
   private voxelFrame: boolean;
@@ -367,6 +371,11 @@ class Runtime implements SpwglRuntime {
   private nextAudioId: number;
   private rectPipeline: GPURenderPipeline;
   private readonly rectUnitBuffer: GPUBuffer;
+  private spritePipeline: GPURenderPipeline;
+  private spriteAtlasTexture: GPUTexture;
+  private spriteAtlasView: GPUTextureView;
+  private spriteAtlasSampler: GPUSampler;
+  private spriteAtlasBindGroup: GPUBindGroup;
   private pipeline: GPURenderPipeline;
   private imagePipeline: GPURenderPipeline;
   private postPipeline: GPURenderPipeline;
@@ -423,6 +432,8 @@ class Runtime implements SpwglRuntime {
     this.imageRects = [];
     this.rectInstanceBuffer = null;
     this.rectInstanceBufferCapacity = 0;
+    this.spriteInstanceBuffer = null;
+    this.spriteInstanceBufferCapacity = 0;
     this.rectBuffer = null;
     this.rectBufferCapacity = 0;
     this.imageBuffer = null;
@@ -436,6 +447,7 @@ class Runtime implements SpwglRuntime {
     this.touches = [];
     this.pong = null;
     this.sprites = [];
+    this.spriteFrame = false;
     this.particles = [];
     this.voxelInstances = [];
     this.voxelFrame = false;
@@ -445,6 +457,14 @@ class Runtime implements SpwglRuntime {
     this.nextAudioId = 1;
     this.rectPipeline = this.createRectPipeline();
     this.rectUnitBuffer = this.createRectUnitBuffer();
+    this.spritePipeline = this.createSpritePipeline();
+    this.spriteAtlasTexture = this.createSpriteAtlasTexture();
+    this.spriteAtlasView = this.spriteAtlasTexture.createView();
+    this.spriteAtlasSampler = this.device.createSampler({
+      magFilter: "nearest",
+      minFilter: "nearest"
+    });
+    this.spriteAtlasBindGroup = this.createSpriteAtlasBindGroup();
     this.pipeline = this.createShapePipeline();
     this.imagePipeline = this.createImagePipeline();
     this.postPipeline = this.createPostPipeline();
@@ -521,6 +541,8 @@ class Runtime implements SpwglRuntime {
 
   recreateCorePipelines(): void {
     this.rectPipeline = this.createRectPipeline();
+    this.spritePipeline = this.createSpritePipeline();
+    this.spriteAtlasBindGroup = this.createSpriteAtlasBindGroup();
     this.pipeline = this.createShapePipeline();
     this.imagePipeline = this.createImagePipeline();
     this.cubePipeline = this.createCubePipeline();
@@ -998,6 +1020,7 @@ class Runtime implements SpwglRuntime {
     this.lines = [];
     this.circles = [];
     this.imageRects = [];
+    this.spriteFrame = false;
   }
 
   colorValue(color: ColorInput): RgbaTuple {
@@ -1166,7 +1189,8 @@ class Runtime implements SpwglRuntime {
       x: (i * 37) % this.width,
       y: (i * 53) % this.height,
       s: 3 + (i % 5),
-      c: i % 3 === 0 ? "red" : (i % 3 === 1 ? "green" : "blue")
+      frame: i % 4,
+      speed: 20 + (i % 40)
     }));
   }
 
@@ -1174,9 +1198,9 @@ class Runtime implements SpwglRuntime {
     if (this.sprites.length === 0) this.setupSprites(5000);
     for (let i = 0; i < this.sprites.length; i += 1) {
       const sprite = this.sprites[i];
-      sprite.x = (sprite.x + dt * (20 + (i % 40))) % this.width;
-      this.drawRect(sprite.x, sprite.y, sprite.s, sprite.s, sprite.c);
+      sprite.x = (sprite.x + dt * sprite.speed) % this.width;
     }
+    this.spriteFrame = true;
   }
 
   setupParticles(count: number): void {
@@ -1298,12 +1322,14 @@ class Runtime implements SpwglRuntime {
 
   endFrame(): void {
     window.__spwglFrameCount = (window.__spwglFrameCount || 0) + 1;
+    const spriteDrawCount = this.spriteFrame ? this.sprites.length : 0;
     const voxelDrawCount = this.voxelFrame ? this.voxelInstances.length : 0;
     window.__spwglLastDrawCount =
       this.rects.length +
       this.lines.length +
       this.circles.length +
       this.imageRects.length +
+      spriteDrawCount +
       (this.cube ? 1 : 0) +
       voxelDrawCount;
     const encoder = this.device.createCommandEncoder();
@@ -1324,6 +1350,7 @@ class Runtime implements SpwglRuntime {
     if (postEnabled) this.renderPostPasses(encoder, currentTextureView);
     this.device.queue.submit([encoder.finish()]);
     this.cube = null;
+    this.spriteFrame = false;
     this.voxelFrame = false;
     this.pressedKeys.clear();
   }
@@ -1365,6 +1392,8 @@ class Runtime implements SpwglRuntime {
       pass.setVertexBuffer(1, buffer);
       pass.draw(6, this.rects.length);
     }
+
+    if (this.spriteFrame) this.renderSpriteBatch(pass);
 
     const vertices = this.shapeVertices();
     if (vertices.length > 0) {
@@ -1410,6 +1439,19 @@ class Runtime implements SpwglRuntime {
     }
 
     if (this.voxelFrame) this.renderVoxels(pass);
+  }
+
+  renderSpriteBatch(pass: GPURenderPassEncoder): void {
+    if (this.sprites.length === 0) return;
+
+    const instances = this.spriteInstanceData();
+    const buffer = this.ensureSpriteInstanceBuffer(instances.byteLength);
+    this.device.queue.writeBuffer(buffer, 0, instances as unknown as GPUAllowSharedBufferSource);
+    pass.setPipeline(this.spritePipeline);
+    pass.setBindGroup(0, this.spriteAtlasBindGroup);
+    pass.setVertexBuffer(0, this.rectUnitBuffer);
+    pass.setVertexBuffer(1, buffer);
+    pass.draw(6, this.sprites.length);
   }
 
   renderVoxels(pass: GPURenderPassEncoder): void {
@@ -1563,6 +1605,137 @@ class Runtime implements SpwglRuntime {
         depthWriteEnabled: false,
         depthCompare: "always"
       }
+    });
+  }
+
+  createSpritePipeline(): GPURenderPipeline {
+    const shader = this.device.createShaderModule({
+      code: `
+        struct VertexOut {
+          @builtin(position) position: vec4<f32>,
+          @location(0) uv: vec2<f32>,
+        };
+
+        @group(0) @binding(0) var sprite_atlas: texture_2d<f32>;
+        @group(0) @binding(1) var sprite_sampler: sampler;
+
+        @vertex
+        fn vs_main(
+          @location(0) unit_position: vec2<f32>,
+          @location(1) rect: vec4<f32>,
+          @location(2) uv_rect: vec4<f32>
+        ) -> VertexOut {
+          let position = vec2<f32>(
+            mix(rect.x, rect.z, unit_position.x),
+            mix(rect.y, rect.w, unit_position.y)
+          );
+          var out: VertexOut;
+          out.position = vec4<f32>(position, 0.0, 1.0);
+          out.uv = vec2<f32>(
+            mix(uv_rect.x, uv_rect.z, unit_position.x),
+            mix(uv_rect.y, uv_rect.w, unit_position.y)
+          );
+          return out;
+        }
+
+        @fragment
+        fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+          return textureSample(sprite_atlas, sprite_sampler, in.uv);
+        }
+      `
+    });
+
+    return this.device.createRenderPipeline({
+      layout: "auto",
+      vertex: {
+        module: shader,
+        entryPoint: "vs_main",
+        buffers: [{
+          arrayStride: 8,
+          stepMode: "vertex",
+          attributes: [
+            { shaderLocation: 0, offset: 0, format: "float32x2" }
+          ]
+        }, {
+          arrayStride: 32,
+          stepMode: "instance",
+          attributes: [
+            { shaderLocation: 1, offset: 0, format: "float32x4" },
+            { shaderLocation: 2, offset: 16, format: "float32x4" }
+          ]
+        }]
+      },
+      fragment: {
+        module: shader,
+        entryPoint: "fs_main",
+        targets: [{
+          format: this.format,
+          blend: {
+            color: { srcFactor: "src-alpha", dstFactor: "one-minus-src-alpha" },
+            alpha: { srcFactor: "one", dstFactor: "one-minus-src-alpha" }
+          }
+        }]
+      },
+      primitive: { topology: "triangle-list" },
+      multisample: { count: this.sampleCount },
+      depthStencil: {
+        format: "depth24plus",
+        depthWriteEnabled: false,
+        depthCompare: "always"
+      }
+    });
+  }
+
+  createSpriteAtlasTexture(): GPUTexture {
+    const tileSize = 16;
+    const tileCount = 4;
+    const width = tileSize * tileCount;
+    const height = tileSize;
+    const pixels = new Uint8Array(width * height * 4);
+    const palette = [
+      [255, 59, 48],
+      [52, 199, 89],
+      [10, 132, 255],
+      [255, 204, 0]
+    ];
+    for (let tile = 0; tile < tileCount; tile += 1) {
+      const color = palette[tile];
+      for (let y = 0; y < tileSize; y += 1) {
+        for (let x = 0; x < tileSize; x += 1) {
+          const px = tile * tileSize + x;
+          const offset = (y * width + px) * 4;
+          const edge = x === 0 || y === 0 || x === tileSize - 1 || y === tileSize - 1;
+          const shine = y < 4 && x > 2 && x < tileSize - 3 ? 28 : 0;
+          const shade = edge ? 0.58 : 1;
+          pixels[offset] = Math.min(255, Math.floor(color[0] * shade + shine));
+          pixels[offset + 1] = Math.min(255, Math.floor(color[1] * shade + shine));
+          pixels[offset + 2] = Math.min(255, Math.floor(color[2] * shade + shine));
+          pixels[offset + 3] = 255;
+        }
+      }
+    }
+
+    const texture = this.device.createTexture({
+      size: [width, height],
+      format: "rgba8unorm",
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+    });
+    this.device.queue.writeTexture(
+      { texture },
+      pixels,
+      { bytesPerRow: width * 4, rowsPerImage: height },
+      { width, height }
+    );
+    return texture;
+  }
+
+  createSpriteAtlasBindGroup(): GPUBindGroup {
+    return this.device.createBindGroup({
+      layout: this.spritePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: this.spriteAtlasView },
+        { binding: 1, resource: this.spriteAtlasSampler }
+      ]
     });
   }
 
@@ -1964,6 +2137,18 @@ class Runtime implements SpwglRuntime {
     return this.rectInstanceBuffer;
   }
 
+  ensureSpriteInstanceBuffer(byteLength: number): GPUBuffer {
+    if (this.spriteInstanceBuffer && this.spriteInstanceBufferCapacity >= byteLength) return this.spriteInstanceBuffer;
+
+    this.spriteInstanceBufferCapacity = Math.max(byteLength, this.spriteInstanceBufferCapacity * 2, 4096);
+    this.spriteInstanceBuffer = this.device.createBuffer({
+      size: this.spriteInstanceBufferCapacity,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+    });
+    this.recordBufferAllocation();
+    return this.spriteInstanceBuffer;
+  }
+
   ensureVoxelInstanceBuffer(byteLength: number): GPUBuffer {
     if (this.voxelInstanceBuffer && this.voxelInstanceBufferCapacity >= byteLength) return this.voxelInstanceBuffer;
 
@@ -2025,6 +2210,22 @@ class Runtime implements SpwglRuntime {
       const y0 = 1 - (rect.y / this.height) * 2;
       const y1 = 1 - ((rect.y + rect.h) / this.height) * 2;
       data.push(x0, y0, x1, y1, rect.color[0], rect.color[1], rect.color[2], rect.color[3]);
+    }
+    return new Float32Array(data);
+  }
+
+  spriteInstanceData(): Float32Array {
+    const data: number[] = [];
+    const tileCount = 4;
+    for (const sprite of this.sprites) {
+      const x0 = (sprite.x / this.width) * 2 - 1;
+      const x1 = ((sprite.x + sprite.s) / this.width) * 2 - 1;
+      const y0 = 1 - (sprite.y / this.height) * 2;
+      const y1 = 1 - ((sprite.y + sprite.s) / this.height) * 2;
+      const frame = Math.max(0, Math.min(tileCount - 1, sprite.frame));
+      const u0 = frame / tileCount;
+      const u1 = (frame + 1) / tileCount;
+      data.push(x0, y0, x1, y1, u0, 0, u1, 1);
     }
     return new Float32Array(data);
   }

@@ -1,4 +1,4 @@
 # Sprite Batch
 
-Draws 5000 small moving quads through the current WebGPU batching path.
-
+Draws 5000 moving sprites from a small texture atlas with one instanced WebGPU
+draw call.
