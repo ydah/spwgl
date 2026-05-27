@@ -43,7 +43,12 @@ module Spwgl
         metadata = graphics_metadata.equal?(GRAPHICS_METADATA_UNSET) ? graphics_metadata(input_path) : graphics_metadata
 
         if metadata && emcc_available?
-          build_graphics_wasm(metadata, dist_dir)
+          begin
+            build_graphics_wasm(metadata, dist_dir)
+          rescue RuntimeError => error
+            remove_stale_artifacts(dist_dir)
+            build_js_fallback(input_path, dist_dir, metadata: metadata, reason: "emcc failed for graphics app: #{first_error_line(error)}")
+          end
         elsif metadata
           build_js_fallback(input_path, dist_dir, metadata: metadata, reason: "emcc unavailable for graphics app")
         elsif real_toolchain_available?
@@ -401,6 +406,10 @@ module Spwgl
         return if status.success?
 
         raise "emcc failed (status #{status.exitstatus}): #{command.join(' ')}\n#{stderr}"
+      end
+
+      def first_error_line(error)
+        error.message.lines.first&.strip || error.message
       end
 
       def graphics_metadata(input_path)

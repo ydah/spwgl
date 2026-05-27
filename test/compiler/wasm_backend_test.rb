@@ -263,6 +263,39 @@ class WasmBackendTest < Minitest::Test
     end
   end
 
+  def test_graphics_build_falls_back_when_emcc_link_fails
+    Dir.mktmpdir do |dir|
+      fake_emcc = File.join(dir, "emcc")
+      input = File.join(dir, "app.rb")
+      dist = File.join(dir, "dist")
+      File.write(fake_emcc, <<~SH)
+        #!/bin/sh
+        if [ "$1" = "--version" ]; then
+          exit 0
+        fi
+        echo "link failed" >&2
+        exit 1
+      SH
+      FileUtils.chmod(0755, fake_emcc)
+      File.write(input, <<~RUBY)
+        class Demo < Spwgl::App
+        end
+
+        Spwgl.run(Demo)
+      RUBY
+
+      backend = BrokenEmccBackend.new(root: dir)
+      backend.fake_emcc = fake_emcc
+      artifact = backend.build(input, dist)
+
+      assert_equal :js_fallback, artifact.mode
+      assert_equal [], artifact.wasm_exports
+      assert_includes artifact.diagnostics.first, "emcc failed for graphics app"
+      assert_path_exists File.join(dist, "app.js")
+      refute_path_exists File.join(dist, "app.wasm")
+    end
+  end
+
   def test_graphics_c_uses_named_kind_constants
     Dir.mktmpdir do |dir|
       input = File.join(dir, "app.rb")
