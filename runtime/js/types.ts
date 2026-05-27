@@ -14,6 +14,19 @@ export interface SpwglMeshConfig {
   readonly uvs?: readonly Vec2Tuple[];
 }
 
+export interface SpwglMeshInstanceConfig {
+  readonly position?: Vec3Tuple;
+  readonly scale?: number;
+  readonly color?: Rgba;
+}
+
+export interface SpwglInstanceSetConfig {
+  readonly name?: string;
+  readonly mesh?: "cube" | string;
+  readonly pipeline?: "voxel_instances" | string;
+  readonly instances?: readonly SpwglMeshInstanceConfig[];
+}
+
 export interface SpwglMaterialConfig {
   readonly vertex?: string;
   readonly fragment?: string;
@@ -36,6 +49,7 @@ export interface SpwglAppConfig {
   readonly kind?: SpwglAppKind;
   readonly msaa?: boolean | number;
   readonly meshes?: readonly SpwglMeshConfig[];
+  readonly instance_sets?: readonly SpwglInstanceSetConfig[];
   readonly materials?: readonly SpwglMaterialConfig[];
   readonly post_passes?: readonly SpwglPostPassConfig[];
 }

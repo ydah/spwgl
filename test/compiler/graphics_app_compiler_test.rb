@@ -365,6 +365,25 @@ class GraphicsAppCompilerTest < Minitest::Test
     assert_equal "scanlines", pass.effect
   end
 
+  def test_voxel_kind_adds_instanced_mesh_ir
+    plan = compile(<<~RUBY)
+      class Demo < Spwgl::App
+      end
+
+      Spwgl.run(Demo, kind: "voxels")
+    RUBY
+
+    set = plan.instance_sets.first
+    assert_equal "voxels", plan.kind
+    assert_equal "voxel_chunks", set.name
+    assert_equal "cube", set.mesh
+    assert_equal "voxel_instances", set.pipeline
+    assert_equal 280, set.instances.length
+    assert_equal [0, 0, 0], set.instances.first.position
+    assert_equal 0.92, set.instances.first.scale
+    assert_equal [1.0, 1.0, 1.0, 1.0], set.instances.first.color
+  end
+
   def test_extracts_optional_msaa_config
     plan = compile(<<~RUBY)
       class Demo < Spwgl::App

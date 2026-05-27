@@ -10,12 +10,14 @@ module Spwgl
     GraphicsLine = Struct.new(:x1, :y1, :x2, :y2, :width, :color, keyword_init: true)
     GraphicsMaterial = Struct.new(:vertex, :fragment, :fragment_raw, :uniforms, :line, :column, :source_path, keyword_init: true)
     GraphicsMesh = Struct.new(:kind, :positions, :indices, :normals, :uvs, :line, :column, :source_path, keyword_init: true)
+    GraphicsMeshInstance = Struct.new(:position, :scale, :color, keyword_init: true)
+    GraphicsInstanceSet = Struct.new(:name, :mesh, :pipeline, :instances, keyword_init: true)
     GraphicsPostPass = Struct.new(:name, :pipeline, :source, :target, :effect, keyword_init: true)
     GraphicsState = Struct.new(:name, :initial, keyword_init: true)
     GraphicsExpression = Struct.new(:js, :c, keyword_init: true)
     GraphicsUpdate = Struct.new(:name, :expression, keyword_init: true)
     GraphicsDiagnostic = Struct.new(:message, :line, :column, :source_path, keyword_init: true)
-    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :meshes, :post_passes, :states, :updates, :kind, :msaa, :diagnostics, keyword_init: true)
+    GraphicsPlan = Struct.new(:title, :width, :height, :clear, :rects, :circles, :lines, :materials, :meshes, :instance_sets, :post_passes, :states, :updates, :kind, :msaa, :diagnostics, keyword_init: true)
 
     class GraphicsAppCompiler
       class NotGraphicsApp < StandardError; end
@@ -68,6 +70,7 @@ module Spwgl
           lines: draw_commands(app_class, :draw_line, state_names),
           materials: materials,
           meshes: meshes,
+          instance_sets: instance_sets(kind),
           post_passes: post_passes(kind),
           states: states,
           updates: updates,
@@ -321,6 +324,36 @@ module Spwgl
             effect: "scanlines"
           )
         ]
+      end
+
+      def instance_sets(kind)
+        return [] unless kind == "voxels"
+
+        [
+          GraphicsInstanceSet.new(
+            name: "voxel_chunks",
+            mesh: "cube",
+            pipeline: "voxel_instances",
+            instances: voxel_instances
+          )
+        ]
+      end
+
+      def voxel_instances
+        instances = []
+        (0...8).each do |z|
+          (0...14).each do |x|
+            height = 1 + ((x * 7 + z * 11) % 4)
+            (0...height).each do |y|
+              instances << GraphicsMeshInstance.new(
+                position: [x, y, z],
+                scale: 0.92,
+                color: y > 1 ? NAMED_COLORS.fetch(:green) : NAMED_COLORS.fetch(:white)
+              )
+            end
+          end
+        end
+        instances
       end
 
       def setup_states(app_class)

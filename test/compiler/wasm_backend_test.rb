@@ -210,6 +210,24 @@ class WasmBackendTest < Minitest::Test
     end
   end
 
+  def test_graphics_js_fallback_exports_voxel_instance_set_config
+    Dir.mktmpdir do |dir|
+      input = File.join(dir, "app.rb")
+      dist = File.join(dir, "dist")
+      File.write(input, <<~RUBY)
+        class Demo < Spwgl::App
+        end
+
+        Spwgl.run(Demo, kind: "voxels")
+      RUBY
+
+      NoToolchainBackend.new(root: dir).build(input, dist)
+      app_js = File.read(File.join(dist, "app.js"))
+
+      assert_includes app_js, '"instance_sets":[{"name":"voxel_chunks","mesh":"cube","pipeline":"voxel_instances","instances":[{"position":[0,0,0],"scale":0.92,"color":[1.0,1.0,1.0,1.0]}'
+    end
+  end
+
   def test_build_accepts_precompiled_graphics_metadata
     Dir.mktmpdir do |dir|
       input = File.join(dir, "app.rb")

@@ -5,7 +5,9 @@ import type {
   GeneratedAppModule,
   SpwglAppConfig,
   SpwglAppKind,
+  SpwglInstanceSetConfig,
   SpwglMaterialConfig,
+  SpwglMeshInstanceConfig,
   SpwglMeshConfig,
   SpwglPostPassConfig,
   SpwglRuntime,
@@ -146,6 +148,13 @@ interface LoadedTexture {
 }
 
 type RuntimePostPassConfig = SpwglPostPassConfig;
+type RuntimeInstanceSetConfig = SpwglInstanceSetConfig;
+
+interface VoxelInstance {
+  readonly position: Vec3Tuple;
+  readonly scale: number;
+  readonly color: RgbaTuple;
+}
 
 interface CubeFrame {
   readonly phong: boolean;
@@ -173,12 +182,6 @@ interface ParticleState {
   vy: number;
   life: number;
   c: string;
-}
-
-interface VoxelState {
-  readonly x: number;
-  readonly y: number;
-  readonly z: number;
 }
 
 interface PointerState {
@@ -317,6 +320,7 @@ class Runtime implements SpwglRuntime {
   private height: number;
   private materials: RuntimeMaterialConfig[];
   private meshes: SpwglMeshConfig[];
+  private instanceSets: RuntimeInstanceSetConfig[];
   private postPasses: RuntimePostPassConfig[];
   private readonly materialResources: Map<string, MaterialUniformResource>;
   private readonly materialTextureResources: Map<string, MaterialTextureResource>;
@@ -355,7 +359,8 @@ class Runtime implements SpwglRuntime {
   private pong: PongState | null;
   private sprites: SpriteState[];
   private particles: ParticleState[];
-  private voxels: VoxelState[];
+  private voxelInstances: VoxelInstance[];
+  private voxelFrame: boolean;
   private readonly images: Map<string, ImageResource>;
   private audioContext: AudioContext | null;
   private readonly audioBuffers: Map<number, AudioBuffer>;
@@ -367,10 +372,15 @@ class Runtime implements SpwglRuntime {
   private postPipeline: GPURenderPipeline;
   private postSampler: GPUSampler;
   private cubePipeline: GPURenderPipeline;
+  private voxelPipeline: GPURenderPipeline;
   private cubeBuffer: GPUBuffer;
   private cubeVertexCount: number;
   private readonly cubeUniformBuffer: GPUBuffer;
   private cubeBindGroup: GPUBindGroup;
+  private voxelBindGroup: GPUBindGroup;
+  private voxelInstanceBuffer: GPUBuffer | null;
+  private voxelInstanceBufferCapacity: number;
+  private voxelInstanceBufferDirty: boolean;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -388,6 +398,7 @@ class Runtime implements SpwglRuntime {
     this.height = 600;
     this.materials = [];
     this.meshes = [];
+    this.instanceSets = [];
     this.postPasses = [];
     this.materialResources = new Map();
     this.materialTextureResources = new Map();
@@ -426,7 +437,8 @@ class Runtime implements SpwglRuntime {
     this.pong = null;
     this.sprites = [];
     this.particles = [];
-    this.voxels = [];
+    this.voxelInstances = [];
+    this.voxelFrame = false;
     this.images = new Map();
     this.audioContext = null;
     this.audioBuffers = new Map();
@@ -441,6 +453,7 @@ class Runtime implements SpwglRuntime {
       minFilter: "linear"
     });
     this.cubePipeline = this.createCubePipeline();
+    this.voxelPipeline = this.createVoxelPipeline();
     this.cubeBuffer = this.createCubeBuffer();
     this.cubeVertexCount = 36;
     this.cubeUniformBuffer = this.device.createBuffer({
@@ -448,6 +461,10 @@ class Runtime implements SpwglRuntime {
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
     this.cubeBindGroup = this.createCubeBindGroup();
+    this.voxelBindGroup = this.createVoxelBindGroup();
+    this.voxelInstanceBuffer = null;
+    this.voxelInstanceBufferCapacity = 0;
+    this.voxelInstanceBufferDirty = true;
     this.device.lost.then((info) => {
       showOverlay(runtimeOverlay, `WebGPU device lost: ${info.message || info.reason}`);
     });
@@ -483,6 +500,7 @@ class Runtime implements SpwglRuntime {
       ? config.materials.map((material) => ({ ...material, uniforms: { ...(material.uniforms || {}) } }))
       : [];
     this.meshes = Array.isArray(config.meshes) ? [...config.meshes] : [];
+    this.instanceSets = Array.isArray(config.instance_sets) ? [...config.instance_sets] : [];
     this.postPasses = Array.isArray(config.post_passes) ? [...config.post_passes] : [];
     this.prepareMeshResources();
     this.reportMaterialShaderDiagnostics();
@@ -506,7 +524,9 @@ class Runtime implements SpwglRuntime {
     this.pipeline = this.createShapePipeline();
     this.imagePipeline = this.createImagePipeline();
     this.cubePipeline = this.createCubePipeline();
+    this.voxelPipeline = this.createVoxelPipeline();
     this.cubeBindGroup = this.createCubeBindGroup();
+    this.voxelBindGroup = this.createVoxelBindGroup();
     this.depthTexture?.destroy();
     this.msaaTexture?.destroy();
     this.postSceneTexture?.destroy();
@@ -1198,13 +1218,9 @@ class Runtime implements SpwglRuntime {
   }
 
   setupVoxels(): void {
-    this.voxels = [];
-    for (let z = 0; z < 8; z += 1) {
-      for (let x = 0; x < 14; x += 1) {
-        const h = 1 + ((x * 7 + z * 11) % 4);
-        for (let y = 0; y < h; y += 1) this.voxels.push({ x, y, z });
-      }
-    }
+    this.voxelInstances = this.configuredVoxelInstances();
+    if (this.voxelInstances.length === 0) this.voxelInstances = this.defaultVoxelInstances();
+    this.voxelInstanceBufferDirty = true;
   }
 
   setupKind(kind: SpwglAppKind): void {
@@ -1235,19 +1251,61 @@ class Runtime implements SpwglRuntime {
   }
 
   drawVoxels(dt: number): void {
-    if (this.voxels.length === 0) this.setupVoxels();
+    if (this.voxelInstances.length === 0) this.setupVoxels();
     this.angle += dt * 0.2;
-    const scale = 18;
-    for (const v of this.voxels) {
-      const sx = this.width / 2 + (v.x - v.z) * scale;
-      const sy = this.height * 0.68 + (v.x + v.z) * scale * 0.42 - v.y * scale;
-      this.drawRect(sx, sy, scale, scale, v.y > 1 ? "green" : "white");
+    this.voxelFrame = true;
+  }
+
+  configuredVoxelInstances(): VoxelInstance[] {
+    const set = this.instanceSets.find((candidate) => {
+      return candidate.pipeline === "voxel_instances" || candidate.name === "voxel_chunks";
+    });
+    if (!Array.isArray(set?.instances)) return [];
+
+    return set.instances
+      .map((instance) => this.voxelInstanceFromConfig(instance))
+      .filter((instance): instance is VoxelInstance => Boolean(instance));
+  }
+
+  voxelInstanceFromConfig(instance: SpwglMeshInstanceConfig): VoxelInstance | null {
+    const position = instance.position;
+    if (!Array.isArray(position) || position.length !== 3) return null;
+
+    const scale = typeof instance.scale === "number" ? instance.scale : 1;
+    return {
+      position: [Number(position[0] || 0), Number(position[1] || 0), Number(position[2] || 0)],
+      scale,
+      color: this.colorValue(instance.color || [1, 1, 1, 1])
+    };
+  }
+
+  defaultVoxelInstances(): VoxelInstance[] {
+    const instances: VoxelInstance[] = [];
+    for (let z = 0; z < 8; z += 1) {
+      for (let x = 0; x < 14; x += 1) {
+        const h = 1 + ((x * 7 + z * 11) % 4);
+        for (let y = 0; y < h; y += 1) {
+          instances.push({
+            position: [x, y, z],
+            scale: 0.92,
+            color: y > 1 ? colors.green : colors.white
+          });
+        }
+      }
     }
+    return instances;
   }
 
   endFrame(): void {
     window.__spwglFrameCount = (window.__spwglFrameCount || 0) + 1;
-    window.__spwglLastDrawCount = this.rects.length + this.lines.length + this.circles.length + this.imageRects.length + (this.cube ? 1 : 0);
+    const voxelDrawCount = this.voxelFrame ? this.voxelInstances.length : 0;
+    window.__spwglLastDrawCount =
+      this.rects.length +
+      this.lines.length +
+      this.circles.length +
+      this.imageRects.length +
+      (this.cube ? 1 : 0) +
+      voxelDrawCount;
     const encoder = this.device.createCommandEncoder();
     if (this.sampleCount > 1 && !this.msaaView) this.createMsaaTexture(this.canvas.width, this.canvas.height);
     const currentTextureView = this.context.getCurrentTexture().createView();
@@ -1266,6 +1324,7 @@ class Runtime implements SpwglRuntime {
     if (postEnabled) this.renderPostPasses(encoder, currentTextureView);
     this.device.queue.submit([encoder.finish()]);
     this.cube = null;
+    this.voxelFrame = false;
     this.pressedKeys.clear();
   }
 
@@ -1349,6 +1408,29 @@ class Runtime implements SpwglRuntime {
       pass.setVertexBuffer(0, this.cubeBuffer);
       pass.draw(this.cubeVertexCount);
     }
+
+    if (this.voxelFrame) this.renderVoxels(pass);
+  }
+
+  renderVoxels(pass: GPURenderPassEncoder): void {
+    if (this.voxelInstances.length === 0) return;
+
+    const buffer = this.ensureVoxelInstanceBuffer(this.voxelInstances.length * 8 * Float32Array.BYTES_PER_ELEMENT);
+    if (this.voxelInstanceBufferDirty) {
+      const instances = this.voxelInstanceData();
+      this.device.queue.writeBuffer(buffer, 0, instances as unknown as GPUAllowSharedBufferSource);
+      this.voxelInstanceBufferDirty = false;
+    }
+    this.device.queue.writeBuffer(
+      this.cubeUniformBuffer,
+      0,
+      new Float32Array([this.angle, this.width / this.height, 1, 0])
+    );
+    pass.setPipeline(this.voxelPipeline);
+    pass.setBindGroup(0, this.voxelBindGroup);
+    pass.setVertexBuffer(0, this.cubeBuffer);
+    pass.setVertexBuffer(1, buffer);
+    pass.draw(this.cubeVertexCount, this.voxelInstances.length);
   }
 
   renderPostPasses(encoder: GPUCommandEncoder, currentTextureView: GPUTextureView): void {
@@ -1689,9 +1771,111 @@ class Runtime implements SpwglRuntime {
     });
   }
 
+  createVoxelPipeline(): GPURenderPipeline {
+    const shader = this.device.createShaderModule({
+      code: `
+        struct Params {
+          angle: f32,
+          aspect: f32,
+          phong: f32,
+          pad: f32,
+        };
+
+        struct VertexOut {
+          @builtin(position) position: vec4<f32>,
+          @location(0) normal: vec3<f32>,
+          @location(1) color: vec4<f32>,
+        };
+
+        @group(0) @binding(0) var<uniform> params: Params;
+
+        fn rotate_y(v: vec3<f32>, a: f32) -> vec3<f32> {
+          let c = cos(a);
+          let s = sin(a);
+          return vec3<f32>(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
+        }
+
+        fn rotate_x(v: vec3<f32>, a: f32) -> vec3<f32> {
+          let c = cos(a);
+          let s = sin(a);
+          return vec3<f32>(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
+        }
+
+        @vertex
+        fn vs_main(
+          @location(0) position: vec3<f32>,
+          @location(1) normal: vec3<f32>,
+          @location(3) instance: vec4<f32>,
+          @location(4) color: vec4<f32>
+        ) -> VertexOut {
+          let center = vec3<f32>(instance.x - 6.5, instance.y - 1.4, instance.z - 3.5);
+          let local = position * (instance.w * 0.5);
+          let camera_angle = params.angle + 0.72;
+          let rotated = rotate_x(rotate_y(local + center, camera_angle), -0.52);
+          let world = rotated + vec3<f32>(0.0, 0.0, 14.0);
+          let f = 1.55;
+          var out: VertexOut;
+          out.position = vec4<f32>((world.x * f / params.aspect) / world.z, (world.y * f) / world.z, world.z / 32.0, 1.0);
+          out.normal = normalize(rotate_x(rotate_y(normal, camera_angle), -0.52));
+          out.color = color;
+          return out;
+        }
+
+        @fragment
+        fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+          let light = normalize(vec3<f32>(-0.45, 0.75, 0.5));
+          let diffuse = max(dot(normalize(in.normal), light), 0.0);
+          let ambient = 0.32;
+          return vec4<f32>(in.color.rgb * (ambient + diffuse * 0.68), in.color.a);
+        }
+      `
+    });
+
+    return this.device.createRenderPipeline({
+      layout: "auto",
+      vertex: {
+        module: shader,
+        entryPoint: "vs_main",
+        buffers: [
+          this.cubeVertexBufferLayout([
+            { location: 0, type: "Vec3" },
+            { location: 1, type: "Vec3" }
+          ]),
+          {
+            arrayStride: 32,
+            stepMode: "instance",
+            attributes: [
+              { shaderLocation: 3, offset: 0, format: "float32x4" },
+              { shaderLocation: 4, offset: 16, format: "float32x4" }
+            ]
+          }
+        ]
+      },
+      fragment: {
+        module: shader,
+        entryPoint: "fs_main",
+        targets: [{ format: this.format }]
+      },
+      primitive: { topology: "triangle-list", cullMode: "back" },
+      multisample: { count: this.sampleCount },
+      depthStencil: {
+        format: "depth24plus",
+        depthWriteEnabled: true,
+        depthCompare: "less"
+      }
+    });
+  }
+
   createCubeBindGroup(): GPUBindGroup {
     return this.device.createBindGroup({
       layout: this.cubePipeline.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: this.cubeUniformBuffer } }]
+    });
+  }
+
+  createVoxelBindGroup(): GPUBindGroup {
+    return this.device.createBindGroup({
+      layout: this.voxelPipeline.getBindGroupLayout(0),
       entries: [{ binding: 0, resource: { buffer: this.cubeUniformBuffer } }]
     });
   }
@@ -1780,6 +1964,19 @@ class Runtime implements SpwglRuntime {
     return this.rectInstanceBuffer;
   }
 
+  ensureVoxelInstanceBuffer(byteLength: number): GPUBuffer {
+    if (this.voxelInstanceBuffer && this.voxelInstanceBufferCapacity >= byteLength) return this.voxelInstanceBuffer;
+
+    this.voxelInstanceBufferCapacity = Math.max(byteLength, this.voxelInstanceBufferCapacity * 2, 4096);
+    this.voxelInstanceBuffer = this.device.createBuffer({
+      size: this.voxelInstanceBufferCapacity,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST
+    });
+    this.recordBufferAllocation();
+    this.voxelInstanceBufferDirty = true;
+    return this.voxelInstanceBuffer;
+  }
+
   ensureRectBuffer(byteLength: number): GPUBuffer {
     if (this.rectBuffer && this.rectBufferCapacity >= byteLength) return this.rectBuffer;
 
@@ -1828,6 +2025,23 @@ class Runtime implements SpwglRuntime {
       const y0 = 1 - (rect.y / this.height) * 2;
       const y1 = 1 - ((rect.y + rect.h) / this.height) * 2;
       data.push(x0, y0, x1, y1, rect.color[0], rect.color[1], rect.color[2], rect.color[3]);
+    }
+    return new Float32Array(data);
+  }
+
+  voxelInstanceData(): Float32Array {
+    const data: number[] = [];
+    for (const voxel of this.voxelInstances) {
+      data.push(
+        voxel.position[0],
+        voxel.position[1],
+        voxel.position[2],
+        voxel.scale,
+        voxel.color[0],
+        voxel.color[1],
+        voxel.color[2],
+        voxel.color[3]
+      );
     }
     return new Float32Array(data);
   }

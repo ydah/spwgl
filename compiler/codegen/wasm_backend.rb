@@ -215,7 +215,7 @@ module Spwgl
           EM_JS(void, spwgl_configure, (int width, int height), {
             const runtime = #{runtime_bridge_expression};
             if (!runtime) return;
-            runtime.configure({ title: #{JSON.generate(metadata.title)}, width, height, msaa: #{JSON.generate(metadata.msaa)}, meshes: #{JSON.generate(mesh_configs(metadata))}, materials: #{JSON.generate(material_configs(metadata))}, post_passes: #{JSON.generate(post_pass_configs(metadata))} });
+            runtime.configure({ title: #{JSON.generate(metadata.title)}, width, height, msaa: #{JSON.generate(metadata.msaa)}, meshes: #{JSON.generate(mesh_configs(metadata))}, instance_sets: #{JSON.generate(instance_set_configs(metadata))}, materials: #{JSON.generate(material_configs(metadata))}, post_passes: #{JSON.generate(post_pass_configs(metadata))} });
           });
 
           EM_JS(void, spwgl_begin_frame, (void), {
@@ -295,6 +295,7 @@ module Spwgl
           kind: metadata.kind,
           msaa: metadata.msaa,
           meshes: mesh_configs(metadata),
+          instance_sets: instance_set_configs(metadata),
           materials: material_configs(metadata),
           post_passes: post_pass_configs(metadata)
         }
@@ -308,6 +309,23 @@ module Spwgl
             indices: mesh.indices,
             normals: mesh.normals.empty? ? nil : mesh.normals,
             uvs: mesh.uvs.empty? ? nil : mesh.uvs
+          }.compact
+        end
+      end
+
+      def instance_set_configs(metadata)
+        metadata.instance_sets.map do |set|
+          {
+            name: set.name,
+            mesh: set.mesh,
+            pipeline: set.pipeline,
+            instances: set.instances.map do |instance|
+              {
+                position: instance.position,
+                scale: instance.scale,
+                color: instance.color
+              }.compact
+            end
           }.compact
         end
       end
