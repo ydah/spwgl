@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 
 require_relative "builtin_types"
+require_relative "typed_ir"
 require_relative "../diagnostics/source_excerpt"
 
 module Spwgl
@@ -13,7 +14,7 @@ module Spwgl
       end
     end
 
-    TypeResult = Struct.new(:shader, :locals, :errors, :method_types, keyword_init: true)
+    TypeResult = Struct.new(:shader, :locals, :errors, :method_types, :node_types, :typed_shader, keyword_init: true)
 
     class TypeInference
       ARITHMETIC_OPERATORS = %i[+ - * /].freeze
@@ -33,13 +34,22 @@ module Spwgl
         @errors = []
         @method_types = {}
         @infer_stack = []
+        @node_types = {}
       end
 
       def infer
         seed_declarations
         main = @shader.methods.find { |method| method.name == :main }
         infer_statements(main.body) if main&.body
-        TypeResult.new(shader: @shader, locals: @locals, errors: @errors, method_types: @method_types)
+        typed_shader = TypedIR::Builder.build(@shader, node_types: @node_types, method_types: @method_types)
+        TypeResult.new(
+          shader: @shader,
+          locals: @locals,
+          errors: @errors,
+          method_types: @method_types,
+          node_types: @node_types,
+          typed_shader: typed_shader
+        )
       end
 
       private
@@ -59,14 +69,15 @@ module Spwgl
       end
 
       def infer_statement(node)
-        case node
-        when Prism::LocalVariableWriteNode
-          assign_type(node.name, infer_expression(node.value), node)
-        when Prism::ReturnNode
-          infer_return(node)
-        else
-          infer_expression(node)
-        end
+        type = case node
+               when Prism::LocalVariableWriteNode
+                 assign_type(node.name, infer_expression(node.value), node)
+               when Prism::ReturnNode
+                 infer_return(node)
+               else
+                 infer_expression(node)
+               end
+        record_type(node, type)
       end
 
       def assign_type(name, type, node)
@@ -86,6 +97,12 @@ module Spwgl
       end
 
       def infer_expression(node)
+        return nil unless node
+
+        record_type(node, infer_expression_type(node))
+      end
+
+      def infer_expression_type(node)
         case node
         when Prism::FloatNode
           "Float"
@@ -108,6 +125,11 @@ module Spwgl
         else
           unknown(node, "unsupported expression #{node.class.name.split('::').last}")
         end
+      end
+
+      def record_type(node, type)
+        @node_types[node.object_id] = type if node
+        type
       end
 
       def infer_call(node)
@@ -386,6 +408,7 @@ module Spwgl
           return unknown(node, "Color.hex expects one literal string")
         end
 
+        record_type(args.first, "String")
         hex = args.first.unescaped.delete_prefix("#")
         return "Color" if /\A(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\z/.match?(hex)
 

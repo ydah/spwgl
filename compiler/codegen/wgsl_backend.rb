@@ -34,7 +34,7 @@ module Spwgl
         @type_result = @type_results.fetch(shader) { Analyzer::TypeInference.infer_shader(shader) }
         raise UnsupportedExpressionError, @type_result.errors.map(&:to_s).join("\n") unless @type_result.errors.empty?
 
-        @method_types = @type_result.respond_to?(:method_types) ? @type_result.method_types : {}
+        @typed_shader = @type_result.typed_shader
         pieces = []
         pieces << "// Generated from #{File.basename(shader.source_path)}: #{shader.class_name}"
         pieces << generate_uniforms(shader)
@@ -92,16 +92,15 @@ module Spwgl
 
       def generate_helper_functions(shader)
         shader.methods.reject { |method| method.name == :main }.filter_map do |method|
-          info = @method_types[method.name]
-          next unless info && info.fetch(:return)
+          typed_method = typed_method(method.name)
+          next unless typed_method&.return_type
 
-          params = method.parameters&.requireds || []
-          typed_params = params.zip(info.fetch(:args)).map do |param, type|
-            "#{wgsl_ident(param.name)}: #{Analyzer::Builtins.wgsl_type(type)}"
+          typed_params = typed_method.parameters.map do |param|
+            "#{wgsl_ident(param.name)}: #{Analyzer::Builtins.wgsl_type(param.type)}"
           end.join(", ")
-          lines = ["fn #{helper_name(method.name)}(#{typed_params}) -> #{Analyzer::Builtins.wgsl_type(info.fetch(:return))} {"]
-          with_method_context(method) do
-            lines.concat(generate_function_body(method))
+          lines = ["fn #{helper_name(method.name)}(#{typed_params}) -> #{Analyzer::Builtins.wgsl_type(typed_method.return_type)} {"]
+          with_method_context(typed_method) do
+            lines.concat(generate_function_body(typed_method))
           end
           lines << "}"
           lines.join("\n")
@@ -148,7 +147,7 @@ module Spwgl
       end
 
       def generate_entry(shader)
-        main = shader.methods.find { |method| method.name == :main }
+        typed_main = typed_method(:main)
         stage_attr = shader.stage == :vertex ? "@vertex" : "@fragment"
         params = shader.inputs.each_with_index.map do |decl, index|
           "@location(#{index}) #{wgsl_ident(decl.name)}: #{Analyzer::Builtins.wgsl_type(decl.type)}"
@@ -156,7 +155,7 @@ module Spwgl
         return_type = entry_return_type(shader)
         lines = [stage_attr, "fn #{entry_name(shader)}(#{params}) -> #{return_type} {"]
         lines << "  var out: #{output_type(shader)};" if struct_return?(shader)
-        body = with_method_context(main) { generate_body(main) }
+        body = with_method_context(typed_main) { generate_body(typed_main) }
         lines.concat(body)
         unless body.any? { |line| line.strip.start_with?("return ") }
           lines << (struct_return?(shader) ? "  return out;" : "  return vec4<f32>(0.0, 0.0, 0.0, 1.0);")
@@ -166,26 +165,26 @@ module Spwgl
       end
 
       def generate_body(main)
-        return [] unless main&.body
+        return [] unless main
 
-        statement_nodes(main.body).flat_map { |node| generate_statement(node) }
+        main.body.flat_map { |statement| generate_statement(statement) }
       end
 
-      def generate_statement(node)
-        with_source_comment(node, generate_statement_lines(node))
+      def generate_statement(statement)
+        with_source_comment(statement, generate_statement_lines(statement))
       end
 
-      def generate_statement_lines(node)
-        return generate_local_write(node) if node.is_a?(Prism::LocalVariableWriteNode)
-        return generate_if(node) if node.is_a?(Prism::IfNode)
-        return ["  return #{generate_return_expression(node)};"] if node.is_a?(Prism::ReturnNode)
+      def generate_statement_lines(statement)
+        return generate_local_write(statement) if statement.kind == :local_write
+        return generate_if(statement) if statement.kind == :if
+        return ["  return #{generate_return_expression(statement)};"] if statement.kind == :return
 
-        ["  #{generate_expression(node)};"]
+        ["  #{generate_expression(statement.expression)};"]
       end
 
-      def generate_local_write(node)
-        name = node.name.to_sym
-        expr = generate_expression(node.value)
+      def generate_local_write(statement)
+        name = statement.name.to_sym
+        expr = generate_expression(statement.expression)
         if output_names.include?(name)
           [output_statement(name, expr)]
         elsif name == :gl_position
@@ -195,110 +194,107 @@ module Spwgl
         end
       end
 
-      def generate_expression(node)
-        case node
-        when Prism::FloatNode
-          float_literal(node.value)
-        when Prism::IntegerNode
-          node.value.to_s
-        when Prism::TrueNode
-          "true"
-        when Prism::FalseNode
-          "false"
-        when Prism::LocalVariableReadNode
-          wgsl_ident(node.name)
-        when Prism::ConstantReadNode
-          wgsl_ident(node.name)
-        when Prism::ParenthesesNode
-          "(#{generate_expression(statement_nodes(node.body).first)})"
-        when Prism::IfNode
+      def generate_expression(expression)
+        case expression&.kind
+        when :float_literal
+          float_literal(expression.value)
+        when :integer_literal
+          expression.value.to_s
+        when :boolean_literal
+          expression.value ? "true" : "false"
+        when :local_read, :constant
+          wgsl_ident(expression.name)
+        when :parentheses
+          "(#{generate_expression(expression.body.first)})"
+        when :if_expression
           raise UnsupportedExpressionError, "if expressions are not supported; use statement if"
-        when Prism::AndNode
-          "(#{generate_expression(node.left)} && #{generate_expression(node.right)})"
-        when Prism::OrNode
-          "(#{generate_expression(node.left)} || #{generate_expression(node.right)})"
-        when Prism::CallNode
-          generate_call(node)
+        when :and
+          "(#{generate_expression(expression.left)} && #{generate_expression(expression.right)})"
+        when :or
+          "(#{generate_expression(expression.left)} || #{generate_expression(expression.right)})"
+        when :call
+          generate_call(expression)
         else
-          raise UnsupportedExpressionError, "unsupported expression #{node.class.name.split('::').last}"
+          node_name = expression&.source_node&.class&.name&.split("::")&.last || "nil"
+          raise UnsupportedExpressionError, "unsupported expression #{node_name}"
         end
       end
 
-      def generate_call(node)
-        if node.receiver.nil? && (node.arguments.nil? || node.arguments.arguments.empty?) && in_scope_name?(node.name)
-          return scoped_name(node.name)
+      def generate_call(expression)
+        if expression.receiver.nil? && expression.arguments.empty? && in_scope_name?(expression.name)
+          return scoped_name(expression.name)
         end
-        if node.receiver.nil? && shader_helper?(node.name)
-          args = (node.arguments&.arguments || []).map { |arg| generate_expression(arg) }
-          return "#{helper_name(node.name)}(#{args.join(', ')})"
+        if expression.receiver.nil? && shader_helper?(expression.name)
+          args = expression.arguments.map { |arg| generate_expression(arg) }
+          return "#{helper_name(expression.name)}(#{args.join(', ')})"
         end
 
-        return generate_operator(node) if %i[+ - * / < <= > >= == !=].include?(node.name)
-        return "(-#{generate_expression(node.receiver)})" if node.name == :-@
-        return "(!#{generate_expression(node.receiver)})" if node.name == :!
-        return "pow(#{generate_float_expression(node.receiver)}, #{generate_float_expression(node.arguments.arguments.first)})" if node.name == :**
-        return generate_builtin_function(node) if node.receiver.nil? && builtin_function?(node.name)
+        return generate_operator(expression) if %i[+ - * / < <= > >= == !=].include?(expression.name)
+        return "(-#{generate_expression(expression.receiver)})" if expression.name == :-@
+        return "(!#{generate_expression(expression.receiver)})" if expression.name == :!
+        return "pow(#{generate_float_expression(expression.receiver)}, #{generate_float_expression(expression.arguments.first)})" if expression.name == :**
+        return generate_builtin_function(expression) if expression.receiver.nil? && builtin_function?(expression.name)
 
-        receiver = node.receiver ? generate_expression(node.receiver) : nil
+        receiver = expression.receiver ? generate_expression(expression.receiver) : nil
         receiver_name = receiver&.to_s
-        return color_hex_literal(node) if receiver_name == "Color" && node.name == :hex
+        return color_hex_literal(expression) if receiver_name == "Color" && expression.name == :hex
 
-        args = (node.arguments&.arguments || []).map { |arg| generate_expression(arg) }
+        args = expression.arguments.map { |arg| generate_expression(arg) }
 
-        case [receiver_name, node.name]
-        when ["Vec2", :new] then "vec2<f32>(#{float_args(node).join(', ')})"
-        when ["Vec3", :new] then "vec3<f32>(#{float_args(node).join(', ')})"
-        when ["Vec4", :new] then "vec4<f32>(#{float_args(node).join(', ')})"
-        when ["Mat3", :new] then "mat3x3<f32>(#{matrix_args(node, 3).join(', ')})"
-        when ["Mat4", :new] then "mat4x4<f32>(#{matrix_args(node, 4).join(', ')})"
-        when ["Color", :new], ["Color", :rgba] then "vec4<f32>(#{float_args(node).join(', ')})"
-        when ["Color", :rgb] then "vec4<f32>(#{float_args(node).join(', ')}, 1.0)"
-        when ["Float", :max] then "max(#{float_args(node).join(', ')})"
-        when ["Float", :min] then "min(#{float_args(node).join(', ')})"
-        when ["Float", :clamp] then "clamp(#{float_args(node).join(', ')})"
+        case [receiver_name, expression.name]
+        when ["Vec2", :new] then "vec2<f32>(#{float_args(expression).join(', ')})"
+        when ["Vec3", :new] then "vec3<f32>(#{float_args(expression).join(', ')})"
+        when ["Vec4", :new] then "vec4<f32>(#{float_args(expression).join(', ')})"
+        when ["Mat3", :new] then "mat3x3<f32>(#{matrix_args(expression, 3).join(', ')})"
+        when ["Mat4", :new] then "mat4x4<f32>(#{matrix_args(expression, 4).join(', ')})"
+        when ["Color", :new], ["Color", :rgba] then "vec4<f32>(#{float_args(expression).join(', ')})"
+        when ["Color", :rgb] then "vec4<f32>(#{float_args(expression).join(', ')}, 1.0)"
+        when ["Float", :max] then "max(#{float_args(expression).join(', ')})"
+        when ["Float", :min] then "min(#{float_args(expression).join(', ')})"
+        when ["Float", :clamp] then "clamp(#{float_args(expression).join(', ')})"
         else
-          generate_instance_call(node, receiver, args)
+          generate_instance_call(expression, receiver, args)
         end
       end
 
-      def generate_operator(node)
-        right_node = node.arguments.arguments.first
-        left_type = expression_type(node.receiver)
-        right_type = expression_type(right_node)
-        result_type = Analyzer::Builtins.operator_result(left_type, node.name, right_type)
+      def generate_operator(expression)
+        right_expression = expression.arguments.first
+        left_type = expression_type(expression.receiver)
+        right_type = expression_type(right_expression)
+        result_type = Analyzer::Builtins.operator_result(left_type, expression.name, right_type)
         if result_type == "Float"
-          left = generate_float_expression(node.receiver)
-          right = generate_float_expression(right_node)
+          left = generate_float_expression(expression.receiver)
+          right = generate_float_expression(right_expression)
         else
-          left = generate_operator_operand(node.receiver, right_type)
-          right = generate_operator_operand(right_node, left_type)
+          left = generate_operator_operand(expression.receiver, right_type)
+          right = generate_operator_operand(right_expression, left_type)
         end
-        "(#{left} #{node.name} #{right})"
+        "(#{left} #{expression.name} #{right})"
       end
 
-      def generate_operator_operand(node, counterpart_type)
-        return generate_float_expression(node) if float_context?(counterpart_type) && integer_expression?(node)
+      def generate_operator_operand(expression, counterpart_type)
+        return generate_float_expression(expression) if float_context?(counterpart_type) && integer_expression?(expression)
 
-        generate_expression(node)
+        generate_expression(expression)
       end
 
-      def generate_instance_call(node, receiver, args)
-        return "normalize(#{receiver})" if node.name == :normalize
-        return "dot(#{receiver}, #{args.first})" if node.name == :dot
-        return "cross(#{receiver}, #{args.first})" if node.name == :cross
-        return "#{receiver}.#{node.name}" if %i[xy xyz rgb rgba x y z w].include?(node.name)
-        return "textureSample(#{receiver}, #{sampler_name(receiver)}, #{args.first})" if node.name == :sample
+      def generate_instance_call(expression, receiver, args)
+        return "normalize(#{receiver})" if expression.name == :normalize
+        return "dot(#{receiver}, #{args.first})" if expression.name == :dot
+        return "cross(#{receiver}, #{args.first})" if expression.name == :cross
+        return "#{receiver}.#{expression.name}" if %i[xy xyz rgb rgba x y z w].include?(expression.name)
+        return "textureSample(#{receiver}, #{sampler_name(receiver)}, #{args.first})" if expression.name == :sample
 
-        raise UnsupportedExpressionError, "unsupported call #{receiver}.#{node.name}"
+        raise UnsupportedExpressionError, "unsupported call #{receiver}.#{expression.name}"
       end
 
-      def generate_builtin_function(node)
-        args = if float_builtin_function?(node.name)
-                 float_args(node)
+      def generate_builtin_function(expression)
+        args = if float_builtin_function?(expression.name)
+                 float_args(expression)
                else
-                 (node.arguments&.arguments || []).map { |arg| generate_expression(arg) }
+                 expression.arguments.map { |arg| generate_expression(arg) }
                end
-        "#{node.name}(#{args.join(', ')})"
+        "#{expression.name}(#{args.join(', ')})"
       end
 
       def entry_return_type(shader)
@@ -344,59 +340,50 @@ module Spwgl
       end
 
       def generate_function_body(method)
-        body = statement_nodes(method.body)
+        body = method.body
         return ["  return;"] if body.empty?
 
         lines = []
-        body[0...-1].each { |node| lines.concat(generate_statement(node)) }
+        body[0...-1].each { |statement| lines.concat(generate_statement(statement)) }
         last = body.last
-        if last.is_a?(Prism::ReturnNode)
+        if last.kind == :return
           lines.concat(generate_statement(last))
-        elsif last.is_a?(Prism::LocalVariableWriteNode)
+        elsif last.kind == :local_write
           lines.concat(generate_statement(last))
           lines << "  return #{wgsl_ident(last.name)};"
         else
-          lines << "  return #{generate_expression(last)};"
+          lines << "  return #{generate_expression(last.expression)};"
         end
         lines
       end
 
-      def generate_if(node)
-        lines = ["  if (#{generate_expression(node.predicate)}) {"]
-        lines.concat(nested_statements(node.statements))
+      def generate_if(statement)
+        lines = ["  if (#{generate_expression(statement.predicate)}) {"]
+        lines.concat(nested_statements(statement.then_body))
         lines << "  }"
-        else_lines = generate_else(node.subsequent)
-        lines.concat(else_lines) unless else_lines.empty?
-        lines
-      end
-
-      def generate_else(node)
-        case node
-        when Prism::ElseNode
-          ["  else {", *nested_statements(node.statements), "  }"]
-        when Prism::IfNode
-          nested = generate_if(node)
-          ["  else #{nested.first.strip}", *nested[1..]]
-        else
-          []
+        unless statement.else_body.empty?
+          lines << "  else {"
+          lines.concat(nested_statements(statement.else_body))
+          lines << "  }"
         end
+        lines
       end
 
       def nested_statements(statements)
-        statement_nodes(statements).flat_map { |child| generate_statement(child) }.map { |line| "  #{line}" }
+        statements.flat_map { |child| generate_statement(child) }.map { |line| "  #{line}" }
       end
 
-      def generate_return_expression(node)
-        args = node.arguments&.arguments || []
-        return "" if args.empty?
+      def generate_return_expression(statement)
+        return "" unless statement.expression
 
-        generate_expression(args.first)
+        generate_expression(statement.expression)
       end
 
-      def with_source_comment(node, lines)
-        return lines unless node&.respond_to?(:location)
+      def with_source_comment(statement, lines)
+        source = statement.source
+        return lines unless source
 
-        ["  // source: #{File.basename(@shader.source_path)}:#{node.location.start_line}", *lines]
+        ["  // source: #{File.basename(source.path)}:#{source.line}", *lines]
       end
 
       def scoped_name(name)
@@ -439,10 +426,14 @@ module Spwgl
         type == "Texture2D"
       end
 
+      def typed_method(name)
+        @typed_shader&.methods&.find { |method| method.name == name }
+      end
+
       def with_method_context(method)
         previous_counts = @assignment_counts
         previous_emitted = @emitted_locals
-        @assignment_counts = assignment_counts(method&.body)
+        @assignment_counts = method&.assignment_counts || {}
         @emitted_locals = {}
         yield
       ensure
@@ -450,79 +441,43 @@ module Spwgl
         @emitted_locals = previous_emitted
       end
 
-      def assignment_counts(body)
-        counts = Hash.new(0)
-        walk(body) do |node|
-          next unless node.is_a?(Prism::LocalVariableWriteNode)
-          next if output_names.include?(node.name.to_sym) || node.name.to_sym == :gl_position
-
-          counts[node.name.to_sym] += 1
-        end
-        counts
+      def float_args(expression)
+        expression.arguments.map { |arg| generate_float_expression(arg) }
       end
 
-      def statement_nodes(statements)
-        return [] unless statements&.respond_to?(:body)
-
-        statements.body || []
-      end
-
-      def float_args(node)
-        (node.arguments&.arguments || []).map { |arg| generate_float_expression(arg) }
-      end
-
-      def matrix_args(node, size)
-        values = float_args(node)
+      def matrix_args(expression, size)
+        values = float_args(expression)
         (0...size).flat_map do |column|
           (0...size).map { |row| values[row * size + column] }
         end
       end
 
-      def generate_float_expression(node)
-        return "#{node.value}.0" if node.is_a?(Prism::IntegerNode)
-        return "f32(#{wgsl_ident(node.name)})" if int_local_read?(node)
-        return "f32(#{generate_expression(node)})" if expression_type(node) == "Int"
+      def generate_float_expression(expression)
+        return "#{expression.value}.0" if expression&.kind == :integer_literal
+        return "f32(#{wgsl_ident(expression.name)})" if int_local_read?(expression)
+        return "f32(#{generate_expression(expression)})" if expression_type(expression) == "Int"
 
-        generate_expression(node)
+        generate_expression(expression)
       end
 
-      def expression_type(node)
-        case node
-        when Prism::FloatNode
-          "Float"
-        when Prism::IntegerNode
-          "Int"
-        when Prism::LocalVariableReadNode
-          @type_result.locals[node.name.to_sym]
-        when Prism::ConstantReadNode
-          node.name.to_s
-        when Prism::CallNode
-          return @type_result.locals[node.name.to_sym] if node.receiver.nil? && (node.arguments.nil? || node.arguments.arguments.empty?)
-          if %i[+ - * /].include?(node.name)
-            return Analyzer::Builtins.operator_result(
-              expression_type(node.receiver),
-              node.name,
-              expression_type(node.arguments&.arguments&.first)
-            )
-          end
-          "Float" if node.name == :**
-        end
+      def expression_type(expression)
+        expression&.type
       end
 
       def float_context?(type)
         %w[Float Vec2 Vec3 Vec4 Mat3 Mat4 Color].include?(type)
       end
 
-      def integer_expression?(node)
-        node.is_a?(Prism::IntegerNode) || int_local_read?(node)
+      def integer_expression?(expression)
+        expression&.kind == :integer_literal || int_local_read?(expression)
       end
 
-      def int_local_read?(node)
-        node.is_a?(Prism::LocalVariableReadNode) && @type_result.locals[node.name.to_sym] == "Int"
+      def int_local_read?(expression)
+        expression&.kind == :local_read && expression.type == "Int"
       end
 
-      def color_hex_literal(node)
-        string = node.arguments.arguments.first.unescaped.delete_prefix("#")
+      def color_hex_literal(expression)
+        string = expression.arguments.first.value.delete_prefix("#")
         channels = string.scan(/../).map { |part| part.to_i(16) / 255.0 }
         channels << 1.0 if channels.length == 3
         "vec4<f32>(#{channels.map { |value| float_literal(value) }.join(', ')})"
@@ -534,15 +489,6 @@ module Spwgl
 
       def float_builtin_function?(name)
         %i[sin cos tan abs floor ceil clamp mix smoothstep].include?(name)
-      end
-
-      def walk(node, &block)
-        return unless node
-
-        yield node
-        return unless node.respond_to?(:child_nodes)
-
-        node.child_nodes.compact.each { |child| walk(child, &block) }
       end
 
       def float_literal(value)
