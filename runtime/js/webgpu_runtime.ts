@@ -138,6 +138,12 @@ interface ImageResource {
   readonly height: number;
 }
 
+interface LoadedTexture {
+  readonly texture: GPUTexture;
+  readonly width: number;
+  readonly height: number;
+}
+
 interface CubeFrame {
   readonly phong: boolean;
 }
@@ -313,6 +319,7 @@ class Runtime implements SpwglRuntime {
   private readonly materialPipelines: Map<number, GPURenderPipeline>;
   private readonly materialBindGroups: Map<number, GPUBindGroup>;
   private readonly rawFragmentModules: Map<string, GPUShaderModule>;
+  private readonly textureCache: Map<string, Promise<LoadedTexture>>;
   private depthTexture: GPUTexture | null;
   private depthView: GPUTextureView | null;
   private msaaTexture: GPUTexture | null;
@@ -375,6 +382,7 @@ class Runtime implements SpwglRuntime {
     this.materialPipelines = new Map();
     this.materialBindGroups = new Map();
     this.rawFragmentModules = new Map();
+    this.textureCache = new Map();
     this.depthTexture = null;
     this.depthView = null;
     this.msaaTexture = null;
@@ -742,8 +750,24 @@ class Runtime implements SpwglRuntime {
   async loadMaterialTexture(resource: MaterialTextureResource): Promise<void> {
     if (typeof resource.url !== "string" || resource.url.length === 0) return;
 
-    const response = await fetch(resource.url);
-    if (!response.ok) throw new Error(`failed to load texture ${resource.url}: ${response.status}`);
+    const loaded = await this.loadTexture(resource.url);
+    resource.texture = loaded.texture;
+    resource.dirty = false;
+    this.rebuildMaterialBindGroup(resource.materialIndex);
+  }
+
+  loadTexture(url: string): Promise<LoadedTexture> {
+    const cached = this.textureCache.get(url);
+    if (cached) return cached;
+
+    const promise = this.createTextureFromUrl(url);
+    this.textureCache.set(url, promise);
+    return promise;
+  }
+
+  async createTextureFromUrl(url: string): Promise<LoadedTexture> {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`failed to load texture ${url}: ${response.status}`);
     const image = await createImageBitmap(await response.blob());
     const texture = this.device.createTexture({
       size: [image.width, image.height],
@@ -751,9 +775,7 @@ class Runtime implements SpwglRuntime {
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
     });
     this.device.queue.copyExternalImageToTexture({ source: image }, { texture }, [image.width, image.height]);
-    resource.texture = texture;
-    resource.dirty = false;
-    this.rebuildMaterialBindGroup(resource.materialIndex);
+    return { texture, width: image.width, height: image.height };
   }
 
   createMaterialUniformBuffer(material: RuntimeMaterialConfig, binding: ShaderUniformBinding): GPUBuffer | null {
@@ -918,24 +940,16 @@ class Runtime implements SpwglRuntime {
   }
 
   async loadImage(id: string, url: string): Promise<string> {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`failed to load image ${url}: ${response.status}`);
-    const bitmap = await createImageBitmap(await response.blob());
-    const texture = this.device.createTexture({
-      size: [bitmap.width, bitmap.height],
-      format: "rgba8unorm",
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
-    });
-    this.device.queue.copyExternalImageToTexture({ source: bitmap }, { texture }, [bitmap.width, bitmap.height]);
+    const loaded = await this.loadTexture(url);
     const sampler = this.device.createSampler({ magFilter: "linear", minFilter: "linear" });
     const bindGroup = this.device.createBindGroup({
       layout: this.imagePipeline.getBindGroupLayout(0),
       entries: [
-        { binding: 0, resource: texture.createView() },
+        { binding: 0, resource: loaded.texture.createView() },
         { binding: 1, resource: sampler }
       ]
     });
-    this.images.set(id, { texture, sampler, bindGroup, width: bitmap.width, height: bitmap.height });
+    this.images.set(id, { texture: loaded.texture, sampler, bindGroup, width: loaded.width, height: loaded.height });
     return id;
   }
 
