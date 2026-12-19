@@ -11,7 +11,7 @@
   },
   "devDependencies": {
     "@webgpu/types": "^0.1.64",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.1",
     "puppeteer": "^24.0.0",
     "pngjs": "^7.0.0",
     "typescript": "^5.8.0"
